@@ -162,14 +162,14 @@ describe('the labels people saw', () => {
   });
 });
 
-describe('TL-11 Logbook: equipment and rooms fit for use', () => {
+describe('TL-11 LEAD: equipment and rooms fit for use', () => {
   let b: { id: number; batchNo: string };
   beforeAll(async () => {
     b = await issue(small([{ machineTypes: ['stirrer'], steps: [{ block: { id: 'line-clearance', version: 1 }, checker: true, settings: {} },
       { block: { id: 'mix', version: 1 }, settings: {} }, yieldStep] }]));
   });
 
-  it('TL-10 line clearance: the room\'s cleaning facts are pulled from the Logbook and cannot be typed over', async () => {
+  it('TL-10 line clearance: the room\'s cleaning facts are pulled from LEAD and cannot be typed over', async () => {
     await act('asha', b.id, '0.1.0.1', 'start');
     expect((await record(b.id, '0.1.0.1', { room: 'rm-1' })).statusCode).toBe(200);
     const s = await stepOf(b.id, '0.1.0.1');
@@ -177,12 +177,12 @@ describe('TL-11 Logbook: equipment and rooms fit for use', () => {
     expect(s.values.cleanedOn).toMatch(/^2026-11-15 05:30/);
     expect(s.source.cleanedBy).toMatchObject({ from: 'logbook' });
     expect(s.handFields).toEqual([]);
-    expect(await problems(record(b.id, '0.1.0.1', { cleanedBy: 'SOMEONE ELSE' }))).toEqual(['Cleaned by (name on the label) comes from Logbook and cannot be typed over']);
+    expect(await problems(record(b.id, '0.1.0.1', { cleanedBy: 'SOMEONE ELSE' }))).toEqual(['Cleaned by (name on the label) comes from LEAD and cannot be typed over']);
     expect((await record(b.id, '0.1.0.1', { previousRemoved: 'yes', noOther: 'yes' })).statusCode).toBe(200);
     expect((await sign('asha', b.id, '0.1.0.1', 'done')).statusCode).toBe(200);
   });
 
-  it('TL-11 while the Logbook answers, the machine and room pickers offer only what it has (an empty one names the rest); absent or down, every one', async () => {
+  it('TL-11 while LEAD answers, the machine and room pickers offer only what it has (an empty one names the rest); absent or down, every one', async () => {
     const read = async () => (await as('asha', 'GET', '/api/logbook/items')).json() as { link: string; items: string[]; notFit: Record<string, string> };
     const r = await read();
     expect(r.link).toBe('ok');
@@ -195,7 +195,7 @@ describe('TL-11 Logbook: equipment and rooms fit for use', () => {
     // A picker with choices has no note; an empty one names what the Logbook does not have.
     expect(picks.note).toBeNull();
     expect(inLogbook(stirrers.filter((m) => m.code === 'STR-05'), r.items)).toEqual({ offered: [],
-      note: 'Not offered, because the Logbook does not have it: STR-05. Only what the Logbook has can be used while it is linked.' });
+      note: 'Not offered, because LEAD does not have it: STR-05. Only what LEAD has can be used while it is linked.' });
     expect(inLogbook(t.master.rooms_, r.items).offered.map((x) => x.code)).toEqual(['GRN-01']);
     await cut(S.lb);
     try {
@@ -205,11 +205,11 @@ describe('TL-11 Logbook: equipment and rooms fit for use', () => {
     expect((await call(t.app, '', 'GET', '/api/logbook/items')).statusCode).toBe(401);
   });
 
-  it('TL-11 a machine the Logbook says is not fit for use is refused with the Logbook\'s reasons; one in use by another batch too', async () => {
+  it('TL-11 a machine LEAD says is not fit for use is refused with LEAD\'s reasons; one in use by another batch too', async () => {
     await act('asha', b.id, '0.1.1.1', 'start');
-    expect(await problems(record(b.id, '0.1.1.1', { machine: 'eq-str2' }))).toEqual(['STR-02 is not fit for use (Logbook): Dirty: clean and verify before the next use; Calibration overdue.']);
-    expect(await problems(record(b.id, '0.1.1.1', { machine: 'eq-str3' }))).toEqual(['STR-03 is in use by batch XB26001 (Logbook).']);
-    expect(await problems(record(b.id, '0.1.1.1', { machine: 'eq-str5' }))).toEqual(['STR-05 is not in the Logbook, so it cannot be used.']);
+    expect(await problems(record(b.id, '0.1.1.1', { machine: 'eq-str2' }))).toEqual(['STR-02 is not fit for use (LEAD): Dirty: clean and verify before the next use; Calibration overdue.']);
+    expect(await problems(record(b.id, '0.1.1.1', { machine: 'eq-str3' }))).toEqual(['STR-03 is in use by batch XB26001 (LEAD).']);
+    expect(await problems(record(b.id, '0.1.1.1', { machine: 'eq-str5' }))).toEqual(['STR-05 is not in LEAD, so it cannot be used.']);
   });
 
   it('TL-11 a machine fit for use is pulled with its status: no label questions, no extra check', async () => {
@@ -221,7 +221,7 @@ describe('TL-11 Logbook: equipment and rooms fit for use', () => {
     expect((await stepOf(b.id, '0.1.1.1')).state).toBe('done');
   });
 
-  it('TL-11 Logbook down or its status too old: the label questions, answered yes, and a second-person check', async () => {
+  it('TL-11 LEAD down or its status too old: the label questions, answered yes, and a second-person check', async () => {
     const c = await issue(small([{ machineTypes: ['stirrer'], steps: [{ block: { id: 'mix', version: 1 }, settings: {} }, yieldStep] }]));
     await act('asha', c.id, '0.1.0.1', 'start');
     expect((await record(c.id, '0.1.0.1', { machine: 'eq-str4', speed: '300' })).statusCode).toBe(200);
@@ -244,7 +244,7 @@ describe('TL-11 Logbook: equipment and rooms fit for use', () => {
     expect(r.hand).toMatchObject([{ step: '0.1.0.1', field: 'machine', link: 'logbook', state: 'down', personName: 'ASHA' }, { field: 'machine', state: 'down' }]);
   });
 
-  it('TL-11 after an antibiotic only that product may follow until the Logbook verifies a product-changeover cleaning (its only_product); a view without the column reads as any product', async () => {
+  it('TL-11 after an antibiotic only that product may follow until LEAD verifies a product-changeover cleaning (its only_product); a view without the column reads as any product', async () => {
     // The stand-in view has no only_product yet (as the Logbook's before it was appended): read as null.
     expect(await t.app.links.logbook.status('eq-str')).toMatchObject({ state: 'ok', value: { code: 'STR-01', onlyProduct: null } });
     await t.owner.unsafe(`alter table ${S.lb}.equipment_status_v1 add column only_product text`);
@@ -253,7 +253,7 @@ describe('TL-11 Logbook: equipment and rooms fit for use', () => {
       const c = await issue(small([{ machineTypes: ['stirrer'], steps: [{ block: { id: 'mix', version: 1 }, settings: {} }, yieldStep] }]));
       await act('asha', c.id, '0.1.0.1', 'start');
       expect(await problems(record(c.id, '0.1.0.1', { machine: 'eq-str' }))).toEqual(
-        ['STR-01 was last used for an antibiotic (FG-PWD-EXC1): a product-changeover cleaning is needed in the Logbook before P.']);
+        ['STR-01 was last used for an antibiotic (FG-PWD-EXC1): a product-changeover cleaning is needed in LEAD before P.']);
       // The same product follows: allowed, pulled.
       await t.owner.unsafe(`update ${S.lb}.equipment_status_v1 set only_product = 'P' where master_id = 'eq-str'`);
       expect((await record(c.id, '0.1.0.1', { machine: 'eq-str', speed: '300' })).statusCode).toBe(200);
@@ -437,7 +437,7 @@ describe('TL-12 MMS: only released, in-date lots of the material; certificate va
   });
 });
 
-describe('TL-21 Deviations: the deviation number and its status come from the Deviations system', () => {
+describe('TL-21 DIVE: the deviation number and its status come from DIVE', () => {
   let b: { id: number; batchNo: string };
   const devs = async () => ((await as('meera', 'GET', `/api/batches/${b.id}`)).json() as { batch: { deviations: { reference: string; open: boolean; status?: string }[]; deviationsLink: string } }).batch;
   beforeAll(async () => {
@@ -448,37 +448,37 @@ describe('TL-21 Deviations: the deviation number and its status come from the De
       ('DEV-26-0500', 'closed', 'OTHER1', 'other1', 'Another batch')`);
   });
 
-  it('a note\'s reference must be a deviation in the Deviations system; the pick list holds the deviations naming the batch', async () => {
+  it('a note\'s reference must be a deviation in DIVE; the pick list holds the deviations naming the batch', async () => {
     const picks = (await as('asha', 'GET', `/api/batches/${b.id}/deviations`)).json() as { link: string; deviations: { number: string }[] };
     expect(picks.deviations.map((d) => d.number)).toEqual(['DEV-26-0001', 'DEV-26-0099']);
     expect((await act('asha', b.id, '0.1.0.1', 'note', { text: 'pH 7.4', reference: 'DEV-26-9999' })).json())
-      .toMatchObject({ error: 'unknown_deviation', problems: ['DEV-26-9999 is not in the Deviations system: pick one of the deviations of this batch, or check the number.'] });
+      .toMatchObject({ error: 'unknown_deviation', problems: ['DEV-26-9999 is not in DIVE: pick one of the deviations of this batch, or check the number.'] });
     expect((await act('asha', b.id, '0.1.0.1', 'note', { text: 'pH 7.4', reference: 'DEV-26-0001' })).statusCode).toBe(200);
   });
 
-  it('TL-21 its status is Deviations\' while the link answers: QA cannot close it by hand, and an unlinked deviation is shown', async () => {
+  it('TL-21 its status is DIVE\' while the link answers: QA cannot close it by hand, and an unlinked deviation is shown', async () => {
     expect(await devs()).toMatchObject({ deviationsLink: 'ok', deviations: [{ reference: 'DEV-26-0001', open: true, status: 'investigation' }] });
     const note = ((await as('meera', 'GET', `/api/batches/${b.id}/review`)).json() as { deviations: { note: number }[]; unlinked: { number: string }[] });
     expect(note.unlinked.map((d) => d.number)).toEqual(['DEV-26-0099']);
     expect((await as('meera', 'POST', `/api/batches/${b.id}/close-deviation`, { note: note.deviations[0]!.note, reason: 'Closed' })).json())
-      .toMatchObject({ problems: ['The status of DEV-26-0001 comes from the Deviations system (now under investigation): it is closed there.'] });
+      .toMatchObject({ problems: ['The status of DEV-26-0001 comes from DIVE (now under investigation): it is closed there.'] });
     await t.owner.unsafe(`update ${S.dv}.deviation_v1 set status = 'closed', closed_at = now() where number = 'DEV-26-0001'`);
     expect(await devs()).toMatchObject({ deviations: [{ reference: 'DEV-26-0001', open: false, status: 'closed' }] });
   });
 
-  it('TL-21 release is blocked until Deviations has the deviation closed (the server passes the statuses in)', () => {
+  it('TL-21 release is blocked until DIVE has the deviation closed (the server passes the statuses in)', () => {
     const doc = small([{ steps: [{ checker: true }] }]);
     const events = [ev('started', '0.1.0.1', { min: 1 }), ev('done', '0.1.0.1', { min: 2 }), ev('checked', '0.1.0.1', { person: 2, min: 3 }),
       ev('note', '0.1.0.1', { min: 4, payload: { text: 'pH', reference: 'DEV-26-001' } })];
     const approved: BatchEvent[] = [{ id: 1, kind: 'production_approved', payload: {}, person: 3, at: at(5) }, { id: 2, kind: 'qc_approved', payload: { reportNo: 'QC-1' }, person: 4, at: at(6) }];
     const qa = { id: 9, permissions: ['truebatch_liquids.qa.release'] };
     const release = (status: string) => batchRefusal('release', batchView(doc, events, approved, at(10), new Map([['DEV-26-001', { status, closedAt: null }]])), qa)?.problems ?? null;
-    expect(release('investigation')).toEqual(['Deviation DEV-26-001 (Stage 0 › Check a value against limits: pH) is still open in the Deviations system (under investigation): it is closed there first']);
+    expect(release('investigation')).toEqual(['Deviation DEV-26-001 (Stage 0 › Check a value against limits: pH) is still open in DIVE (under investigation): it is closed there first']);
     expect(release('closed')).toBeNull();
     expect(release('rejected')).toBeNull();
   });
 
-  it('TL-21 Deviations down: the number is typed, and a QA person other than the one who typed it closes it by hand', async () => {
+  it('TL-21 DIVE down: the number is typed, and a QA person other than the one who typed it closes it by hand', async () => {
     await cut(S.dv);
     try {
       expect((await act('mona', b.id, '0.1.0.1', 'note', { text: 'Second pH reading', reference: 'DEV-PAPER-7' })).statusCode).toBe(200);
@@ -495,7 +495,7 @@ describe('TL-21 Deviations: the deviation number and its status come from the De
   });
 });
 
-describe('TL-02 QMS: a new master version needs a QA-approved change control', () => {
+describe('TL-02 ASSURE: a new master version needs a QA-approved change control', () => {
   const draft = async () => {
     const { id } = (await as('author', 'POST', '/api/masters', { doc: placed(tablet()) })).json() as { id: number };
     const hash = async (who: string) => ((await as(who, 'GET', `/api/master-versions/${id}/review`)).json() as { contentHash: string }).contentHash;
@@ -506,11 +506,11 @@ describe('TL-02 QMS: a new master version needs a QA-approved change control', (
     return { id, review };
   };
 
-  it('TL-02 the change control must be in QMS and approved by QA; its title and approval are kept', async () => {
+  it('TL-02 the change control must be in ASSURE and approved by QA; its title and approval are kept', async () => {
     const { id, review } = await draft();
     expect((await review('quality', 'approve', { changeControl: 'CC-404' })).json()).toMatchObject({ error: 'unknown_change_control' });
     expect((await review('quality', 'approve', { changeControl: 'CC-2026-0002' })).json())
-      .toMatchObject({ error: 'change_not_approved', message: 'CC-2026-0002 is at the step “qa” in QMS and not approved by QA: only a QA-approved change control (implementation, closure, closed) can carry a new version.' });
+      .toMatchObject({ error: 'change_not_approved', message: 'CC-2026-0002 is at the step “qa” in ASSURE and not approved by QA: only a QA-approved change control (implementation, closure, closed) can carry a new version.' });
     expect((await review('quality', 'approve', { changeControl: 'CC-2026-0003' })).json()).toMatchObject({ error: 'change_not_approved' });
     expect((await review('quality', 'approve', { changeControl: 'CC-2026-0001' })).statusCode).toBe(200);
     const [e] = await t.owner<{ payload: { source: { changeControl: { from: string; shown: string } } } }[]>`
@@ -527,16 +527,16 @@ describe('TL-02 QMS: a new master version needs a QA-approved change control', (
     const picks = (await as('quality', 'GET', `/api/change-controls?version=${id}`)).json() as { changes: { number: string; names: string }[] };
     expect(picks.changes.map((c) => [c.number, c.names])).toEqual([['CC-2026-0005', 'none'], ['CC-2026-0001', 'yes']]);
     expect((await review('quality', 'approve', { changeControl: 'CC-2026-0004' })).json()).toMatchObject({ error: 'other_product',
-      message: 'CC-2026-0004 is for FG-PCM500 Paracetamol 500 mg tablets in QMS, not for PRD-001 Examplol 100 mg film-coated tablets: pick the change control of this product.' });
+      message: 'CC-2026-0004 is for FG-PCM500 Paracetamol 500 mg tablets in ASSURE, not for PRD-001 Examplol 100 mg film-coated tablets: pick the change control of this product.' });
     expect((await review('quality', 'approve', { changeControl: 'CC-2026-0005' })).statusCode).toBe(200);
     const [e] = await t.owner<{ payload: { source: { changeControl: { shown: string } } } }[]>`select payload from master_events where version_id = ${id} and kind = 'approved'`;
-    expect(e!.payload.source.changeControl.shown).toMatch(/QMS names no product: QA checked that it covers PRD-001$/);
+    expect(e!.payload.source.changeControl.shown).toMatch(/ASSURE names no product: QA checked that it covers PRD-001$/);
     const c = (products: string | null) => ({ number: 'CC', status: 'closed', title: null, qaApprovedAt: 'x', products });
     const prd = { productCode: 'FG-ATV20', productName: 'Atorvastatin calcium tablets 20 mg' };
     expect([c('fg-atv20, FG-ATV40'), c('ATORVASTATIN CALCIUM TABLETS 20 MG'), c('FG-ATV200'), c(' '), c(null)].map((x) => namesProduct(x, prd))).toEqual(['yes', 'yes', 'no', 'none', 'none']);
   });
 
-  it('TL-02 QMS down: the number is typed, and another person makes the version effective', async () => {
+  it('TL-02 ASSURE down: the number is typed, and another person makes the version effective', async () => {
     const { id, review } = await draft();
     await cut(S.qms);
     try {
@@ -552,7 +552,7 @@ describe('the views TrueBatch publishes', () => {
   const columns = async (view: string) => (await t.owner<{ c: string }[]>`
     select column_name || ' ' || data_type as c from information_schema.columns where table_schema = ${rep()} and table_name = ${view} order by ordinal_position`).map((r) => r.c);
 
-  it('batch_fact_v1 and equipment_use_v1 have the names and columns of Batchwright\'s, as the Logbook and Deviations read them', async () => {
+  it('batch_fact_v1 and equipment_use_v1 have the names and columns of Batchwright\'s, as LEAD and DIVE read them', async () => {
     // Batchwright's columns, in its order, as on the platform demo database; then TrueBatch's own manufactured_on, added
     // at the end only (0007), so every reader that selects Batchwright's named columns reads TrueBatch unchanged.
     const batchwright = ['batch_id uuid', 'batch_number text', 'product_code text', 'strength text', 'mbr_version_id uuid', 'family_code text',
@@ -569,7 +569,7 @@ describe('the views TrueBatch publishes', () => {
       'decision text', 'sent_at timestamp with time zone']);
   });
 
-  it('the Logbook\'s and Deviations\' own queries read TrueBatch batches, the equipment they used and the notes', async () => {
+  it('LEAD\'s and DIVE\' own queries read TrueBatch batches, the equipment they used and the notes', async () => {
     const r = rep();
     // The Logbook's batch list (server/batches.ts COLS and IN_PRODUCTION) and "used on".
     const batches = await t.owner.unsafe(`select batch_number, product_code, strength, status, issued_at::text, completed_at::text, coalesce(released, false) as released,
@@ -794,14 +794,14 @@ describe('the views TrueBatch publishes', () => {
   });
 });
 
-describe('a note without a number is closed here or sent to Deviations (owner decision 20 Nov 2026)', () => {
+describe('a note without a number is closed here or sent to DIVE (owner decision 20 Nov 2026)', () => {
   type Exc = { note: number; decision: string; decided?: { personName: string; payload: { reason?: string } } };
   let b: { id: number; batchNo: string };
   const batch = async () => ((await as('dina', 'GET', `/api/batches/${b.id}`)).json() as { batch: { exceptions: Exc[]; contentHash: string } }).batch;
   const row = async (note: number) => (await t.owner.unsafe(`select decision, sent_at from ${t.schema}_report.deviation_note_v1 where note_id = $1`, [note]))[0] as unknown as { decision: string; sent_at: Date | null };
   beforeAll(async () => { b = await issue(small([{ steps: [{ checker: true }, yieldStep] }])); });
 
-  it('TL-21 send to Deviations: the view says "sent" with the time, so Deviations files it; only a person holding the permission decides, once', async () => {
+  it('TL-21 send to DIVE: the view says "sent" with the time, so DIVE files it; only a person holding the permission decides, once', async () => {
     expect((await act('asha', b.id, '0.1.0.1', 'note', { text: 'Binder added late' })).statusCode).toBe(200);
     const [x] = (await batch()).exceptions;
     expect(x).toMatchObject({ decision: 'open' });
@@ -814,7 +814,7 @@ describe('a note without a number is closed here or sent to Deviations (owner de
     expect(r.decision).toBe('sent');
     expect(r.sent_at).toBeInstanceOf(Date);
     expect((await as('dina', 'POST', `/api/batches/${b.id}/close-exception`, { note: x!.note, reason: 'x', proof: proofFor('dina'), contentHash: (await batch()).contentHash })).json())
-      .toMatchObject({ problems: ['This note is already sent to Deviations.'] });
+      .toMatchObject({ problems: ['This note is already sent to DIVE.'] });
     const [audit] = await t.owner`select action from audit_log where object_type = 'batch' and object_id = ${String(b.id)} and action = 'batch.exception_sent'`;
     expect(audit).toBeDefined();
   });
@@ -843,7 +843,7 @@ describe('the deviation number flows back to the batch record (owner, 17 Nov 202
   const devs = async () => ((await as('meera', 'GET', `/api/batches/${b.id}`)).json() as { batch: { deviations: Dev[]; deviationsLink: string } }).batch;
   beforeAll(async () => { b = await issue(small([{ steps: [{ checker: true }, yieldStep] }])); });
 
-  it('a note written without a number takes the number of the deviation Deviations filed from it (deviation_v1.source_ref), with its status, read live', async () => {
+  it('a note written without a number takes the number of the deviation DIVE filed from it (deviation_v1.source_ref), with its status, read live', async () => {
     expect((await act('asha', b.id, '0.1.0.1', 'note', { text: 'Torn label on the drum' })).statusCode).toBe(200);
     // Not filed yet: a note, no deviation.
     expect(await devs()).toMatchObject({ deviationsLink: 'ok', deviations: [] });
@@ -852,17 +852,17 @@ describe('the deviation number flows back to the batch record (owner, 17 Nov 202
       ('DEV-26-0123', 'investigation', '${b.batchNo}', '${b.batchNo.toLowerCase()}', 'Torn label', '${n!.source_ref as string}')`);
     const d = await devs();
     expect(d.deviations).toEqual([expect.objectContaining({ note: n!.id, step: '0.1.0.1', reference: 'DEV-26-0123', open: true, status: 'investigation', filed: true })]);
-    expect(deviationText(d.deviations[0]!)).toBe('DEV-26-0123 (filed in Deviations from this note) · under investigation (Deviations)');
+    expect(deviationText(d.deviations[0]!)).toBe('DEV-26-0123 (filed in DIVE from this note) · under investigation (DIVE)');
     // Open in Deviations: QA cannot close it by hand; the review lists it as linked, not as a deviation no note links.
     expect((await as('meera', 'POST', `/api/batches/${b.id}/close-deviation`, { note: n!.id, reason: 'Closed' })).json())
-      .toMatchObject({ problems: ['The status of DEV-26-0123 comes from the Deviations system (now under investigation): it is closed there.'] });
+      .toMatchObject({ problems: ['The status of DEV-26-0123 comes from DIVE (now under investigation): it is closed there.'] });
     const r = (await as('meera', 'GET', `/api/batches/${b.id}/review`)).json() as { deviations: Dev[]; unlinked: { number: string }[] };
     expect([r.deviations.map((x) => x.reference), r.unlinked]).toEqual([['DEV-26-0123'], []]);
     await t.owner.unsafe(`update ${S.dv}.deviation_v1 set status = 'closed', closed_at = now() where number = 'DEV-26-0123'`);
     expect((await devs()).deviations).toMatchObject([{ reference: 'DEV-26-0123', open: false, status: 'closed' }]);
   });
 
-  it('Deviations down: a number typed with the note says "typed by hand"; the filed number is not shown (never stale)', async () => {
+  it('DIVE down: a number typed with the note says "typed by hand"; the filed number is not shown (never stale)', async () => {
     await cut(S.dv);
     try {
       expect((await act('mona', b.id, '0.1.0.1', 'note', { text: 'Second label torn', reference: 'DEV-PAPER-9' })).statusCode).toBe(200);
@@ -877,9 +877,9 @@ describe('the deviation number flows back to the batch record (owner, 17 Nov 202
     const l = (await loadBatch(t.sql, b.id))!;
     const note = l.events.find((e) => e.kind === 'note' && !e.payload.reference)!;
     const pdf = JSON.stringify(batchRecordDoc({ ...await recordInput(t.sql, l), deviationsRead: new Map([[filedKey(note.id), { status: 'capa', closedAt: null, number: 'DEV-26-0123' }]]) }, 'QA'));
-    expect(pdf).toContain('deviation DEV-26-0123 (filed in Deviations from this note) · waiting for its CAPA (Deviations): Torn label on the drum');
+    expect(pdf).toContain('deviation DEV-26-0123 (filed in DIVE from this note) · waiting for its CAPA (DIVE): Torn label on the drum');
     expect(pdf).toContain('deviation DEV-PAPER-9 (typed by hand) · open: Second label torn');
-    expect(pdf).toContain('"DEV-26-0123 (filed in Deviations from this note)"');
-    expect(pdf).toContain('OPEN: waiting for its CAPA in the Deviations system');
+    expect(pdf).toContain('"DEV-26-0123 (filed in DIVE from this note)"');
+    expect(pdf).toContain('OPEN: waiting for its CAPA in DIVE');
   });
 });

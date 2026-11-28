@@ -154,7 +154,7 @@ describe('segregation of duties between the batch signers (MED-09)', () => {
   });
 });
 
-describe('a deviation note without a number: closed here or sent to Deviations (owner decision 20 Nov 2026)', () => {
+describe('a deviation note without a number: closed here or sent to DIVE (owner decision 20 Nov 2026)', () => {
   const bare = ev('note', '0.1.0.1', { min: 5, payload: { text: 'Granules spilled at discharge' } });
   const decider = { id: 9, permissions: ['truebatch_liquids.exception.decide'] };
   const both = { permissions: ['truebatch_liquids.qa.release', 'truebatch_liquids.exception.decide'] };
@@ -170,23 +170,23 @@ describe('a deviation note without a number: closed here or sent to Deviations (
 
   it.each<[string, BatchAction, { permissions: string[] }, BatchEvent[], number, string | null]>([
     ['close it here', 'close-exception', decider, [], bare.id, null],
-    ['send it to Deviations', 'send-exception', decider, [], bare.id, null],
+    ['send it to DIVE', 'send-exception', decider, [], bare.id, null],
     ['close it without the permission (QA release is not enough)', 'close-exception', people.qa, [], bare.id, 'You do not have the permission for this action.'],
     ['send it without the permission', 'send-exception', people.operator, [], bare.id, 'You do not have the permission for this action.'],
     ['close it twice', 'close-exception', decider, [closedHere], bare.id, 'This note is already closed here.'],
     ['send it after it was closed here', 'send-exception', decider, [closedHere], bare.id, 'This note is already closed here.'],
-    ['close it after it was sent', 'close-exception', decider, [sent], bare.id, 'This note is already sent to Deviations.'],
+    ['close it after it was sent', 'close-exception', decider, [sent], bare.id, 'This note is already sent to DIVE.'],
     ['decide a note with a deviation number', 'close-exception', decider, [], deviation.id, 'There is no deviation note without a number with this number.'],
     ['decide after release', 'send-exception', decider, [be('released')], bare.id, 'The batch is released.'],
   ])('TL-21 %s', (_what, action, who, batch, note, want) => {
     expect(batchRefusal(action, view([...complete, bare, deviation], [...approved, ...batch]), who, note)?.problems[0] ?? null).toBe(want);
   });
 
-  it('TL-21 release and rejection wait for the decision, and for Deviations to file a note sent there', () => {
+  it('TL-21 release and rejection wait for the decision, and for DIVE to file a note sent there', () => {
     const where = 'Stage 0 › Check a value against limits: pH';
-    expect(batchRefusal('release', view([...complete, bare], approved), both)?.problems).toEqual([`Deviation note “Granules spilled at discharge” (${where}) waits for a decision: close it here or send it to Deviations`]);
+    expect(batchRefusal('release', view([...complete, bare], approved), both)?.problems).toEqual([`Deviation note “Granules spilled at discharge” (${where}) waits for a decision: close it here or send it to DIVE`]);
     expect(batchRefusal('reject', view([...complete, bare], approved), both)?.problems).toHaveLength(1);
-    expect(batchRefusal('release', view([...complete, bare], [...approved, sent]), both)?.problems).toEqual([`Deviation note “Granules spilled at discharge” (${where}) was sent to Deviations and is not filed there yet`]);
+    expect(batchRefusal('release', view([...complete, bare], [...approved, sent]), both)?.problems).toEqual([`Deviation note “Granules spilled at discharge” (${where}) was sent to DIVE and is not filed there yet`]);
     expect(batchRefusal('release', view([...complete, bare], [...approved, closedHere]), both)).toBeNull();
     // Filed by Deviations from the sent note: it is that deviation now, closed there first.
     const filed = new Map([[`note:${bare.id}`, { status: 'investigation', closedAt: null, number: 'DEV-26-0100' }]]);

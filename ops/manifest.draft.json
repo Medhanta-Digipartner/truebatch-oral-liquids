@@ -13,7 +13,7 @@
     {"code": "truebatch_liquids.qa.release", "label": "QA review and release of bulk tablets"},
     {"code": "truebatch_liquids.view", "label": "View batch records and master versions"},
     {"code": "truebatch_liquids.demo.skip", "label": "Skip a running wait (demo installations only)"},
-    {"code": "truebatch_liquids.exception.decide", "label": "Decide a deviation note without a number: close it here (reason and e-signature) or send it to Deviations"}
+    {"code": "truebatch_liquids.exception.decide", "label": "Decide a deviation note without a number: close it here (reason and e-signature) or send it to DIVE"}
   ],
   "signon": { "backchannel_logout": "/backchannel-logout" },
   "publishes": ["batch_fact_v1", "equipment_use_v1", "deviation_note_v1", "material_use_v1", "lab_request_v1", "reading_v1"],

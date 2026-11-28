@@ -132,7 +132,7 @@ test('TL-P2 packing journey: packing master from the skeleton, approved; a packi
   try {
     await iss.page.getByRole('row', { name: /Effective/ }).getByRole('button', { name: 'Issue a batch' }).click();
     await expect(issue.getByRole('group', { name: 'Filling line' }).getByRole('button')).toHaveText([/FL-01/]);
-    await expect(issue.getByText(/Not offered, because the Logbook does not have/)).toHaveCount(0);
+    await expect(issue.getByText(/Not offered, because LEAD does not have/)).toHaveCount(0);
     await issue.getByRole('group', { name: 'Filling line' }).getByRole('button', { name: /FL-01/ }).click();
     await issue.getByLabel('Bulk batch no.').fill('TL260001');
     // Pull, don't type: the bulk issued is what is left of the bulk batch's good quantity, from TrueBatch Oral Liquids,
@@ -143,7 +143,7 @@ test('TL-P2 packing journey: packing master from the skeleton, approved; a packi
     await issue.getByLabel('Bulk issued').fill('616');
     await issue.getByRole('button', { name: 'Next: sign' }).click();
     await iss.page.getByRole('dialog').last().getByRole('button', { name: 'Sign', exact: true }).click();
-    await expect(issue.getByRole('alert')).toContainText('FL-01 is not fit for use (Logbook): Dirty: clean and verify before the next use.');
+    await expect(issue.getByRole('alert')).toContainText('FL-01 is not fit for use (LEAD): Dirty: clean and verify before the next use.');
     await expect(issue.getByRole('alert')).toContainText('Only 615 L of bulk batch TL260001 are left to issue (615 L good, 0 L already issued to other packing batches): issue 615 L or less.');
     await issue.getByRole('button', { name: 'Cancel' }).click();
   } finally {
@@ -248,12 +248,12 @@ test('TL-P2 packing journey: packing master from the skeleton, approved; a packi
   // batch's deviations are not checked: QA checks them in the Deviations system and types what was found.
   await expect(qa.page.getByRole('region', { name: 'Review of the record and its audit trail' })).toContainText('Bulk deviations not checked (TrueBatch Oral Liquids link down): bulk batch TL260001');
   await expect(qa.page.getByRole('button', { name: 'Sign: released' })).toBeDisabled();
-  await qa.page.getByLabel(/Bulk deviations not checked/).fill('Checked in the Deviations system: none open for TL260001');
+  await qa.page.getByLabel(/Bulk deviations not checked/).fill('Checked in DIVE: none open for TL260001');
   await qa.page.getByRole('button', { name: 'Sign: released' }).click();
-  await expect(qa.page.getByRole('dialog')).toContainText('Bulk deviations, typed by hand: Checked in the Deviations system: none open for TL260001');
+  await expect(qa.page.getByRole('dialog')).toContainText('Bulk deviations, typed by hand: Checked in DIVE: none open for TL260001');
   await sign(qa.page);
   await expect(qa.page.getByRole('status')).toContainText('The batch is released.');
-  await expect(qa.page.getByRole('region', { name: 'Decision' })).toContainText('QA confirmed by hand (typed): Checked in the Deviations system: none open for TL260001');
+  await expect(qa.page.getByRole('region', { name: 'Decision' })).toContainText('QA confirmed by hand (typed): Checked in DIVE: none open for TL260001');
   const [download] = await Promise.all([qa.page.waitForEvent('download'), qa.page.getByRole('link', { name: 'Packing record (PDF)' }).last().click()]);
   expect(download.suggestedFilename()).toBe(`packing-record-${batch.batchNo}.pdf`);
   const { readFileSync } = await import('node:fs');

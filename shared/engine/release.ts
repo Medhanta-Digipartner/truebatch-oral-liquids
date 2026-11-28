@@ -101,9 +101,9 @@ export function exceptions(events: readonly StepEvent[], batchEvents: readonly B
 }
 /** An exception's decision in words, as the step, the batch screen, QA's review and the PDF show it. */
 export function exceptionText<T extends string | Date>(x: { decision: Exception['decision']; decided?: { personName?: string; at: T; payload: { reason?: string } } }, clock: (at: T) => string): string {
-  if (x.decision === 'open') return 'Exception: waits for a decision (close it here or send it to Deviations)';
+  if (x.decision === 'open') return 'Exception: waits for a decision (close it here or send it to DIVE)';
   const by = x.decided ? `${x.decided.personName ?? ''}, ${clock(x.decided.at)}` : '';
-  return x.decision === 'closed' ? `Exception closed here by ${by}: ${x.decided?.payload.reason ?? ''}` : `Exception sent to Deviations by ${by}: waiting to be filed there`;
+  return x.decision === 'closed' ? `Exception closed here by ${by}: ${x.decided?.payload.reason ?? ''}` : `Exception sent to DIVE by ${by}: waiting to be filed there`;
 }
 
 /**
@@ -111,12 +111,12 @@ export function exceptionText<T extends string | Date>(x: { decision: Exception[
  * "DEV-26-0001 · under investigation (Deviations)", "DEV-7 (typed by hand) · open", "… · closed by QA".
  */
 export function deviationText(d: Pick<Deviation, 'reference' | 'open' | 'status' | 'filed' | 'typed'>): string {
-  const status = d.status !== undefined ? `${deviationStatusWords(d.status)} (Deviations)` : d.open ? 'open' : 'closed by QA';
+  const status = d.status !== undefined ? `${deviationStatusWords(d.status)} (DIVE)` : d.open ? 'open' : 'closed by QA';
   return `${deviationNumber(d)} · ${status}`;
 }
 /** The number, and where it came from when it was not picked from Deviations: typed by hand, or filed there from the note. */
 export const deviationNumber = (d: Pick<Deviation, 'reference' | 'filed' | 'typed'>) =>
-  `${d.reference}${d.typed ? ' (typed by hand)' : ''}${d.filed ? ' (filed in Deviations from this note)' : ''}`;
+  `${d.reference}${d.typed ? ' (typed by hand)' : ''}${d.filed ? ' (filed in DIVE from this note)' : ''}`;
 
 /**
  * Packing (whole-suite run, S24): the deviations of the bulk batch packed that are still open, read for QA's review
@@ -129,17 +129,17 @@ export interface BulkDeviations { bulk: string; state: LinkState; link?: 'trueba
 /** What release recorded of the bulk batch's deviations: checked through the links, or QA's typed confirmation. */
 export type BulkChecked = { bulk: string; state: LinkState; link?: 'truebatch_liquids' | 'deviations'; typed?: string };
 export const bulkOpenText = (bulk: string, d: BulkDeviation) =>
-  `Deviation ${d.number} of the bulk batch ${bulk}${d.step ? ` (${d.step})` : ''} is still open in the Deviations system (${deviationStatusWords(d.status)}): it is closed there first`;
+  `Deviation ${d.number} of the bulk batch ${bulk}${d.step ? ` (${d.step})` : ''} is still open in DIVE (${deviationStatusWords(d.status)}): it is closed there first`;
 export const bulkNotCheckedText = (b: { bulk: string; state: LinkState; link?: 'truebatch_liquids' | 'deviations' }) =>
   `Bulk deviations not checked (${PROVIDER_NAME[b.link ?? 'deviations']} link ${b.state === 'down' ? 'down' : 'off'}): bulk batch ${b.bulk}`;
 /** The release line of the bulk batch's deviations, on screen and in the PDF. */
 export const bulkCheckedText = (c: BulkChecked) => (c.typed !== undefined
   ? `${bulkNotCheckedText(c)}; QA confirmed by hand (typed): ${c.typed}`
-  : `Bulk batch ${c.bulk}: no deviation open in the Deviations system`);
+  : `Bulk batch ${c.bulk}: no deviation open in DIVE`);
 /** Why QA may not release the packing batch for its bulk batch's deviations: one still open, or not checked and not confirmed. */
 export function bulkRefusal(b: BulkDeviations | null, typed?: string): string[] {
   if (!b) return [];
-  if (b.state !== 'ok') return typed?.trim() ? [] : [`${bulkNotCheckedText(b)}. Check them in the Deviations system and type what you found.`];
+  if (b.state !== 'ok') return typed?.trim() ? [] : [`${bulkNotCheckedText(b)}. Check them in DIVE and type what you found.`];
   return b.open.map((d) => bulkOpenText(b.bulk, d));
 }
 
@@ -200,7 +200,7 @@ export function batchRefusal(action: BatchAction, v: BatchView, user: { id?: num
     if (v.status === 'released' || v.status === 'rejected') return no(`The batch is ${words}.`);
     const x = v.exceptions.find((e) => e.note === note);
     if (!x) return no('There is no deviation note without a number with this number.');
-    if (x.decision !== 'open') return no(`This note is already ${x.decision === 'closed' ? 'closed here' : 'sent to Deviations'}.`);
+    if (x.decision !== 'open') return no(`This note is already ${x.decision === 'closed' ? 'closed here' : 'sent to DIVE'}.`);
     return null;
   }
   if (action === 'close-deviation' || action === 'terminate') {
@@ -209,7 +209,7 @@ export function batchRefusal(action: BatchAction, v: BatchView, user: { id?: num
     if (action === 'terminate') return ['in production', 'manufacturing complete'].includes(v.status) ? null : no(`Not possible while the batch is ${words}: QA decides at release.`);
     const d = v.deviations.find((x) => x.note === note && x.open);
     if (!d) return no('There is no open deviation note with this number.');
-    if (d.status !== undefined) return no(`The status of ${d.reference} comes from the Deviations system (now ${deviationStatusWords(d.status)}): it is closed there.`);
+    if (d.status !== undefined) return no(`The status of ${d.reference} comes from DIVE (now ${deviationStatusWords(d.status)}): it is closed there.`);
     // By hand: a second person, who checked the closure in the deviation system or its paper record.
     if (d.by === user.id) return { status: 403, error: 'own_work', problems: ['You typed this deviation number: another QA person closes it.'] };
     return null;
@@ -230,12 +230,12 @@ export function batchRefusal(action: BatchAction, v: BatchView, user: { id?: num
     if (v.signedBy.steps.includes(me)) return own(`You performed a step of this batch: another QA person ${decides} it.`);
   }
   // TL-21: release or rejection only with every linked deviation closed; TL-18: a yield out of limits blocks release.
-  const open = v.deviations.filter((d) => d.open).map((d) => `Deviation ${d.reference} (${d.where ?? `step ${d.step}`}) is ${d.status ? `still open in the Deviations system (${deviationStatusWords(d.status)}): it is closed there first` : 'open'}`);
+  const open = v.deviations.filter((d) => d.open).map((d) => `Deviation ${d.reference} (${d.where ?? `step ${d.step}`}) is ${d.status ? `still open in DIVE (${deviationStatusWords(d.status)}): it is closed there first` : 'open'}`);
   // Owner decision 20 Nov 2026: every note without a number is decided first; a note sent to Deviations waits until
   // Deviations has filed it (it is then a deviation above, closed there first).
   const undecided = v.exceptions.filter((x) => x.decision !== 'closed').map((x) => x.decision === 'open'
-    ? `Deviation note “${x.text}” (${x.where ?? `step ${x.step}`}) waits for a decision: close it here or send it to Deviations`
-    : `Deviation note “${x.text}” (${x.where ?? `step ${x.step}`}) was sent to Deviations and is not filed there yet`);
+    ? `Deviation note “${x.text}” (${x.where ?? `step ${x.step}`}) waits for a decision: close it here or send it to DIVE`
+    : `Deviation note “${x.text}” (${x.where ?? `step ${x.step}`}) was sent to DIVE and is not filed there yet`);
   return no(...open, ...undecided, ...(action === 'release' ? v.yieldOut : []));
 }
 
