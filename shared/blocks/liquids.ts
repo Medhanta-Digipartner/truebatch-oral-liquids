@@ -90,7 +90,7 @@ export const makeUp: Block = {
   calcs: [
     { name: 'target', label: 'Target batch weight', template: 'I18', args: { mode: 'convert', quantity: '$volume', density: '$density', unit: 'kg', decimals: 3 } },
     { name: 'net', label: 'Batch weight', template: 'T1', args: { a: '$gross', b: '$tare' } },
-    { name: 'netCheck', label: 'Batch weight against the target', template: 'C1', args: { value: '$net', around: { centre: '$target', name: 'target batch weight', plusMinusPercent: '$tolerance' } } },
+    { name: 'netCheck', label: 'Batch weight against the target', template: 'C1', args: { value: '$net', around: { centre: '$target', name: 'target batch weight', centreDecimals: 3, plusMinusPercent: '$tolerance' } } },
     within('temperatureCheck', 'Temperature', 'temperature', 'temperatureLimit?'), duration('mixTime', 'Mixing time', 'mixStart', 'mixEnd', 'mixTimeLimit?'),
   ],
 };
