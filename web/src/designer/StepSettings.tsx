@@ -8,7 +8,7 @@ import type { Stored, Value } from '../../../shared/engine/index.js';
 import type { Kind } from '../../../shared/templates/index.js';
 import { HEADER_VALUES, materialLines, type Limit, type MasterDoc, type SettingValue, type Step } from '../../../shared/master/schema.js';
 import { usedFields, verdictless, workedExample } from './example.js';
-import { earlierRefs, HEADER_LABEL, kindOfUnit, neededKind, unitLabel, unitsOf } from './model.js';
+import { earlierRefs, HEADER_LABEL, kindOfUnit, neededKind, unitLabel, unitsOf, limitChange } from './model.js';
 import { lower, sentence, slotsOf, type Part } from './sentences.js';
 import { Decimal } from './ui.js';
 import { api } from '../api.js';
@@ -204,11 +204,13 @@ function Slot({ doc, si, ti, block, settings, name, onChange }: {
 }
 
 function LimitEdit({ label, value, kind, unit, onChange, missing }: { label: string; value?: Limit; kind?: Kind; unit: string; onChange: (l: Limit | undefined) => void; missing: boolean }) {
-  const l = value ?? { unit };
+  // The unit chosen while the limit has no values yet (limitChange): kept until the values are typed.
+  const [chosen, setChosen] = useState<string>();
+  const l = value ?? { unit: chosen && unitsOf(kind).some((u) => u.symbol === chosen) ? chosen : unit };
   const put = (x: Partial<Limit>) => {
-    const n = { ...l, ...x } as Limit;
-    const clean = Object.fromEntries(Object.entries(n).filter(([, y]) => y !== undefined && y !== '')) as Limit;
-    onChange(clean.low || clean.high ? { ...clean, unit: n.unit } : undefined);
+    const r = limitChange(l, x);
+    setChosen(r.unit);
+    onChange(r.limit);
   };
   return (
     <span className={missing ? 'limit missing' : 'limit'}>

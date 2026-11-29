@@ -10,7 +10,7 @@ import type { Problem } from '../../../shared/master/checks.js';
 import { isBalance, machineRefusal } from '../../../shared/engine/picks.js';
 import type { BlockField } from '../../../shared/blocks/format.js';
 import type { MasterData } from '../api-designer.js';
-import type { HEADER_VALUES, MasterDoc, SettingValue, Stage, Step } from '../../../shared/master/schema.js';
+import type { HEADER_VALUES, MasterDoc, SettingValue, Stage, Step, Limit } from '../../../shared/master/schema.js';
 
 // The unit list as offered in pick lists: every unit of the templates' unit table (shared/templates/units.ts).
 export const UNITS = UNIT_LIST;
@@ -197,3 +197,15 @@ export const ownProducts = <P extends { dosageForm: string | null; kind?: 'bulk'
 /** A product's line in a product picker: strength and dosage form, and "kind not set in master data" when it has none. */
 export const productNote = (p: { strength: string | null; dosageForm: string | null; kind?: 'bulk' | 'pack' | null }) =>
   [p.strength, p.dosageForm, !p.kind && 'kind not set in master data'].filter(Boolean).join(' · ');
+
+/**
+ * The limit editor's change (designer, StepSettings LimitEdit): the limit after it, and the unit the editor shows. A
+ * limit without values is no limit, but the unit chosen for it is kept to save with its values (end-to-end run 30 Nov
+ * 2026: a unit chosen before the values were typed was dropped, the select snapped back to "s" and the master got
+ * "Mixing time 15 to 20 s" instead of minutes).
+ */
+export function limitChange(l: Limit, x: Partial<Limit>): { limit: Limit | undefined; unit: string } {
+  const n = { ...l, ...x } as Limit;
+  const clean = Object.fromEntries(Object.entries(n).filter(([, y]) => y !== undefined && y !== '')) as Limit;
+  return { limit: clean.low || clean.high ? { ...clean, unit: n.unit } : undefined, unit: n.unit };
+}
