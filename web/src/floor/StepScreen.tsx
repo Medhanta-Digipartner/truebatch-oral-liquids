@@ -120,6 +120,9 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
   // Dispensing in MMS (owner, 29 Nov 2026): while MMS publishes its weighings for this line, the lot, the balance and the
   // weights are taken from there ("Take from MMS"), never typed; null: typed as before.
   const [readMms, setReadMms] = useState(0);
+  // Fix 30 Nov 2026: a refused "Take from MMS" says why next to the button (the notice at the top was out of sight).
+  const [takeRefused, setTakeRefused] = useState<string | null>(null);
+  useEffect(() => setTakeRefused(null), [row.id]);
   const mms = useDispense(WEIGHED[block.id] ? `/api/batches/${d.batch.id}/dispense?key=${encodeURIComponent(row.id)}` : null, `${last}:${readMms}`);
   const fromMms = (f: BlockField) => !!mms && ['gross', 'tare', 'balance'].includes(f.name);
   const inProcessFor = (f: BlockField): InProcessPicks | undefined => {
@@ -330,7 +333,8 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
               <div className="panel-head"><h2>Record</h2>{can('record') && <span className="muted">each value is saved when you leave the field</span>}</div>
               {ipResults?.noRequest && <p className="notice warn">This step was started before QLIMS in-process requests: type the in-process results from the QC report. They are marked typed by hand; a second person checks them.</p>}
               {mms && <MmsWeighings r={mms} unit={shownUnit(block.fields.find((f) => f.name === 'gross') ?? block.fields[0]!)} can={can('record')} busy={busy}
-                onAgain={() => setReadMms((n) => n + 1)} onTake={() => void run(() => post('record', { values: { dispense: 'mms' } }))} />}
+                refused={takeRefused} onAgain={() => { setTakeRefused(null); setReadMms((n) => n + 1); }}
+                onTake={() => void run(async () => { setTakeRefused(null); try { await post('record', { values: { dispense: 'mms' } }); } catch (e) { setTakeRefused(plainError(e)); } })} />}
               {fields.map(fieldView)}
             </section>
           )}
@@ -430,7 +434,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
 /** The signer's training in the step's skill, as Recruitment answered when the dialog opened. */
 type TrainingRead = { skill: Skill; link: 'ok' | 'absent' | 'down'; ok: boolean; training?: Training; message?: string };
 /** MMS's weighings for the line, as MMS recorded them on its balances, and "Take from MMS" (pull, don't type). */
-function MmsWeighings({ r, unit, can, busy, onAgain, onTake }: { r: DispenseRead; unit: string; can: boolean; busy: boolean; onAgain: () => void; onTake: () => void }) {
+function MmsWeighings({ r, unit, can, busy, refused, onAgain, onTake }: { r: DispenseRead; unit: string; can: boolean; busy: boolean; refused: string | null; onAgain: () => void; onTake: () => void }) {
   const live = r.rows.filter(counts);
   return (
     <div className="fl-field" aria-label="Weighed in MMS">
@@ -453,6 +457,7 @@ function MmsWeighings({ r, unit, can, busy, onAgain, onTake }: { r: DispenseRead
       )}
       {r.net && live.length > 0 && <p><b>Net in MMS: {r.net.value} {unit}</b>{r.lot ? `, lot ${r.lot}` : ''}{live.length > 1 ? ` (${live.length} weighings)` : ''}</p>}
       {r.problems.map((p) => <p key={p} className="notice warn">{p}</p>)}
+      {refused && <p className="notice bad" role="alert">Not taken from MMS: {refused}</p>}
       <div className="recorded">
         {can && <button className="big primary" disabled={busy || !live.length || r.problems.length > 0} onClick={onTake}>Take from MMS</button>}
         <button className="big" disabled={busy} onClick={onAgain}>Read MMS again</button>
