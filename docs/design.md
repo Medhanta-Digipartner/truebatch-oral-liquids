@@ -85,13 +85,16 @@ answering) or **ok**.
   the line says; null while it cannot be worked out: a target of the lot before the lot is recorded here, a filler before
   the lines it compensates, a vehicle without a quantity, a step not applicable), `tolerance_pct`, `target_lot_number`
   (set when the target was worked out with that lot's certificate values: it holds only for that lot), `dispensed` (the
-  step is signed done), `read_at`, `data_as_of`. The target is worked out in the app and kept in the insert-only
+  step is signed done), `read_at`, `data_as_of`, `target_reason` (0028), `undone_at` and `undo_reason` (0029, fix 30 Nov
+  2026, as in every TrueBatch edition: when the step was last undone and the reason signed; every MMS weighing of the line
+  made before `undone_at` is void: TrueBatch never takes it, MMS gives its material back to its lot and the line is weighed
+  again; this edition has no undo of a weighing step yet, so both read null). The target is worked out in the app and kept in the insert-only
   `batch_requirement` (the latest row of a line counts) when it changes: at issue, after every action on the batch and
   once a minute for every unfinished batch (`server/dispense.ts`, the job of `server/late.ts`). Packing does not migrate
   it. MMS publishes each weighing (`report.dispense_v1`; appended `simulated` and `product`), read through the MMS link: only
   this product's rows (`product` = the manifest's product name, `truebatch_liquids`), and of those only the weighings that
-  count: dispensed, not cancelled, and not refused by QA in MMS (`typed_qa_refused`, `outside_qa_refused`: their stock
-  went back). A weighing on a simulated balance is refused outside a demo installation; in a demo (`TRUEBATCH_DEMO=1`)
+  count: dispensed, not cancelled, not refused by QA in MMS (`typed_qa_refused`, `outside_qa_refused`: their stock
+  went back), and not weighed before the step was last undone. A weighing on a simulated balance is refused outside a demo installation; in a demo (`TRUEBATCH_DEMO=1`)
   it is taken and the record says "SIMULATED BALANCE, demo". While TrueBatch may read it, a weigh
   step takes the lot, the balance and the gross and tare weights from there ("Take from MMS"): the sums of the line's
   dispensed weighings, each converted exactly to the step's kg (g as kg); a weighing in a volume unit is refused (no

@@ -461,7 +461,7 @@ function MmsWeighings({ r, unit, can, busy, refused, onAgain, onTake }: { r: Dis
             const qa = x.entry === 'typed_qa_approved' || x.toleranceResult === 'outside_qa_approved';
             return (
               <tr key={x.dispenseId} className={counts(x) ? '' : 'muted'}>
-                <td>{x.containerNo ?? '—'}{x.status !== 'dispensed' ? <small> cancelled</small> : !counts(x) ? <small> refused by QA: does not count</small> : null}
+                <td>{x.containerNo ?? '—'}{x.status !== 'dispensed' ? <small> cancelled</small> : x.beforeUndo ? <small> weighed before the undo: does not count, MMS gives it back</small> : !counts(x) ? <small> refused by QA: does not count</small> : null}
                   {x.simulated && <small className="chip chip-warn"> simulated balance</small>}</td><td>{x.lotNumber}</td>
                 <td className="v">{x.gross} {x.unit}</td><td className="v">{x.tare} {x.unit}</td><td className="v">{x.net} {x.unit}</td>
                 <td>{x.balanceCode ?? '—'}{x.balanceSerial ? <small className="muted"> S/N {x.balanceSerial}</small> : null}</td>

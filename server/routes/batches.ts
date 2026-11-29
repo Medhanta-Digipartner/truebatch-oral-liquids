@@ -249,7 +249,7 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
       raw = { ...rest, ...(t.lot ? { lot: t.lot } : {}), balance: t.balance };
     } else {
       const weights = block.fields.filter((f) => ['gross', 'tare', 'balance'].includes(f.name) && f.name in raw);
-      const d = weights.length ? await dispenses(app, doc, key, batchNo) : null;
+      const d = weights.length ? await dispenses(app, doc, key, batchNo, current.events) : null;
       if (d?.state === 'ok') throw new StepError(400, 'invalid_values', weights.map((f) => `${f.label} comes from MMS dispensing: weigh in MMS, then take it from MMS here.`));
       mmsDown = d?.state === 'down';
     }
@@ -791,7 +791,7 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     const key = req.query.key ? parseKey(req.query.key) : null;
     const v = l && key ? openSteps(l.doc, l.events, l.now).steps.find((s) => s.id === keyId(key)) : undefined;
     if (!l || !key || !v) return reply.code(404).send({ error: 'not_found' });
-    const d = await dispenses(app, l.doc, key, l.batch.batchNo);
+    const d = await dispenses(app, l.doc, key, l.batch.batchNo, v.events);
     if (d.state !== 'ok') return { link: d.state, lineKey: 'lineKey' in d ? d.lineKey : null, rows: [], problems: [] };
     const t = d.rows.some(counts) ? await takeFromMms(app, l.doc, key, v, l.batch.batchNo) : null;
     return { link: 'ok', lineKey: d.lineKey, rows: d.rows, problems: t && !t.ok ? t.problems : [], ...(t?.ok ? { net: { value: t.take.net, unit: t.take.unit }, lot: t.take.lot } : {}) };

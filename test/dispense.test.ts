@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connect, type Sql } from '../server/db.js';
 import { links } from '../server/links.js';
 import { refreshOpen } from '../server/dispense.js';
-import { inUnit, lineKeys, requirements, taken, targetReason, type Dispense } from '../shared/engine/dispense.js';
+import { afterUndo, counts, inUnit, lineKeys, requirements, taken, targetReason, type Dispense } from '../shared/engine/dispense.js';
 import { masterSchema, type MasterDoc } from '../shared/master/schema.js';
 import { call, freshApp, login, proofFor, seedUser, TEST_DATABASE_URL, type TestApp } from './helpers.js';
 import { ev, tablet } from './engine-fixture.js';
@@ -96,6 +96,14 @@ describe('the requirement and the weighings, worked out in the engine', () => {
     const t = taken([row({}), row({ dispenseId: 'd2', containerNo: 2, entry: 'typed_qa_refused' }), row({ dispenseId: 'd3', containerNo: 3, toleranceResult: 'outside_qa_refused' })], pvp, 'kg', null);
     expect(t).toMatchObject({ ok: true, value: { net: '0.6', ref: 'd1' } });
     expect(taken([row({ entry: 'typed_qa_refused' })], pvp, 'kg', null)).toMatchObject({ ok: false });
+  });
+
+  it('fix 30 Nov 2026: a weighing MMS cancelled, or made before the step was last undone, counts for nothing', () => {
+    expect(taken([row({ status: 'cancelled' })], pvp, 'kg', null)).toMatchObject({ ok: false, problems: [expect.stringMatching(/MMS has no weighing of MAT-003/)] });
+    const undone = [{ kind: 'value', at: '2026-11-29T04:00:00Z' }, { kind: 'undone', at: '2026-11-29T04:31:00Z' }];
+    const rows = afterUndo([row({ weighedAt: '2026-11-29 04:30:00+00' }), row({ dispenseId: 'd2', containerNo: 2, weighedAt: '2026-11-29 04:32:00+00' }), row({ dispenseId: 'd3', weighedAt: null })], undone);
+    expect(rows.map((r) => [r.dispenseId, !!r.beforeUndo, counts(r)])).toEqual([['d1', true, false], ['d2', false, true], ['d3', false, true]]);
+    expect(afterUndo([row({})], [{ kind: 'value', at: '2026-11-29T04:00:00Z' }])[0]!.beforeUndo).toBeUndefined();
   });
 
   it('a simulated balance: refused outside a demo installation; taken in a demo, said clearly in the record', () => {
@@ -201,7 +209,7 @@ const done = async (id: number, key: string, a = t) => act(id, key, 'done', { pr
 const problems = async (p: ReturnType<typeof record>) => ((await p).json() as { problems: string[] }).problems;
 type Req = { batch_number: string; product_code: string; product_master_id: string | null; batch_status: string; line_key: string; step_key: string; step_name: string;
   material_code: string; material_master_id: string | null; role: string; target_quantity: string | null; unit: string | null; tolerance_pct: string | null;
-  target_lot_number: string | null; dispensed: boolean; read_at: Date; data_as_of: Date; target_reason: string | null };
+  target_lot_number: string | null; dispensed: boolean; read_at: Date; data_as_of: Date; target_reason: string | null; undone_at: Date | null; undo_reason: string | null };
 const published = (batchNo: string, a = t) => a.owner.unsafe<Req[]>(`select *, target_quantity::text as target_quantity, tolerance_pct::text as tolerance_pct
   from ${a.schema}_report.batch_requirement_v1 where batch_number = $1 order by step_key`, [batchNo]);
 const weigh = (batchNo: string, line: string, rows: string) => t.owner.unsafe(`insert into ${MMS}.dispense_v1 (batch_number, line_key, material_code, material_master_id, lot_number,
@@ -220,7 +228,7 @@ describe('batch_requirement_v1: what each weighing step must dispense, read by M
       ['lactose', '1.1.1.1', 'MAT-002', 'excipient', null, null, '0.5', null, false, 'compensating filler: worked out after the lines it compensates']]);
     // target_reason is the view's last column (columns are only ever added at the end).
     const cols = await t.owner.unsafe<{ name: string }[]>(`select attname as name from pg_attribute where attrelid = '${t.schema}_report.batch_requirement_v1'::regclass and attnum > 0 order by attnum`);
-    expect(cols.map((c) => c.name).slice(-4)).toEqual(['dispensed', 'read_at', 'data_as_of', 'target_reason']);
+    expect(cols.map((c) => c.name).slice(-6, -2)).toEqual(['dispensed', 'read_at', 'data_as_of', 'target_reason']);
     expect(rows[0]).toMatchObject({ batch_number: b.batchNo, product_code: 'PRD-001', product_master_id: PRD, batch_status: 'IN_PRODUCTION', material_master_id: PVP,
       step_name: 'Binder solution › Weigh a material: Povidone K30' });
     // A master-data id that is not a uuid (the fixture's) is published as null, never as an error.
@@ -328,6 +336,28 @@ describe('the weighing step takes MMS\'s weighings (link on)', () => {
     expect(s.results.netCheck?.check?.pass).toBe(false);
     expect(s.source.gross!.shown).toContain('outside tolerance, approved by QA (QA ONE): Short by 2 %; the rest is added from a second container');
     expect(s.problems).toContain('Out of limits: Net against target. Add a deviation note first.');
+  });
+
+  it('fix 30 Nov 2026: batch_requirement_v1 ends with undone_at and undo_reason (as every edition; null: no undo of a weighing step here yet); a weighing MMS cancelled is never taken', async () => {
+    const b = await issue();
+    await act(b.id, '1.1.0.1', 'start');
+    expect((await record(b.id, '1.1.0.1', { lot: 'API-OK' })).statusCode).toBe(200);
+    const target = Number((await stepOf(b.id, '1.1.0.1')).results.target!.value);
+    const api = (n: number) => `('MAT-001', null::uuid, 'API-OK', ${n}, ${(target + 0.5).toFixed(3)}, 0.500, ${target.toFixed(3)}, 'kg', 'BAL-01', 'SN-1', 'OP TWO', 'BTH-1', 'within', null, null)`;
+    await weigh(b.batchNo, 'api', api(1));
+    expect((await published(b.batchNo)).find((r) => r.line_key === 'api')).toMatchObject({ target_lot_number: 'API-OK', dispensed: false, undone_at: null, undo_reason: null });
+    // MMS cancels its weighing: it counts for nothing, "Take from MMS" finds none.
+    await t.owner.unsafe(`update ${MMS}.dispense_v1 set status = 'cancelled' where batch_number = '${b.batchNo}'`);
+    const shown = (await as('asha', 'GET', `/api/batches/${b.id}/dispense?key=1.1.0.1`)).json() as { rows: (Dispense & { beforeUndo?: boolean })[]; problems: string[] };
+    expect(shown.rows.map((r) => [r.status, !!r.beforeUndo, counts(r)])).toEqual([['cancelled', false, false]]);
+    expect(await problems(take(b.id, '1.1.0.1'))).toEqual([expect.stringMatching(/^MMS has no weighing of MAT-001 .* for this line yet/)]);
+    await weigh(b.batchNo, 'api', api(2));
+    const r = await take(b.id, '1.1.0.1');
+    expect(r.statusCode, r.body).toBe(200);
+    expect((await stepOf(b.id, '1.1.0.1')).source.gross).toMatchObject({ from: 'mms' });
+    // undone_at and undo_reason are the view's last columns (columns are only ever added at the end).
+    const cols = await t.owner.unsafe<{ name: string }[]>(`select attname as name from pg_attribute where attrelid = '${t.schema}_report.batch_requirement_v1'::regclass and attnum > 0 order by attnum`);
+    expect(cols.map((c) => c.name).slice(-3)).toEqual(['target_reason', 'undone_at', 'undo_reason']);
   });
 
   it('MMS down: the weights are typed from the balance print, marked typed by hand; "Take from MMS" says MMS does not answer', async () => {

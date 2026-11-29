@@ -3,7 +3,7 @@ import type { Sql, Tx } from './db.js';
 import { loadBatch, type LoadedBatch } from './routes/batches.js';
 import { findBlock } from '../shared/blocks/index.js';
 import type { MasterDoc } from '../shared/master/schema.js';
-import { counts, lineKeyOf, requirements, taken, targetOfLot, WEIGHED, weighedLine, type Dispense, type Requirement, type Taken } from '../shared/engine/dispense.js';
+import { afterUndo, counts, lineKeyOf, requirements, taken, targetOfLot, WEIGHED, weighedLine, type Dispense, type Requirement, type Taken } from '../shared/engine/dispense.js';
 import { dispensingRooms, machineRefusal } from '../shared/engine/picks.js';
 import type { Source, StepKey, StepView, Value } from '../shared/engine/index.js';
 
@@ -62,14 +62,15 @@ export async function refreshOpen(sql: Sql): Promise<number> {
  * MMS's weighings for a weighing step: 'none' when dispensing is not done in MMS (no link, or MMS publishes no
  * dispense_v1 TrueBatch may read: the weights are typed as before), 'down' when MMS does not answer, else the rows.
  */
-export async function dispenses(app: FastifyInstance, doc: MasterDoc, key: StepKey, batchNo: string): Promise<{ state: 'none' } | { state: 'down'; lineKey: string } | { state: 'ok'; lineKey: string; rows: Dispense[] }> {
+export async function dispenses(app: FastifyInstance, doc: MasterDoc, key: StepKey, batchNo: string, events: readonly { kind: string; at: Date | string }[] = []): Promise<{ state: 'none' } | { state: 'down'; lineKey: string } | { state: 'ok'; lineKey: string; rows: Dispense[] }> {
   const st = doc.stages[key.stage]?.steps[key.step];
   const lineKey = st && WEIGHED[st.block.id] ? lineKeyOf(doc, key) : undefined;
   if (!lineKey || !batchNo) return { state: 'none' };
   const r = await app.links.mms.dispenses(batchNo, lineKey, app.product.id);
   if (r.state === 'down') return { state: 'down', lineKey };
   if (r.state !== 'ok' || r.value === 'none') return { state: 'none' };
-  return { state: 'ok', lineKey, rows: r.value };
+  // The weighings made before the step was last undone never count (afterUndo).
+  return { state: 'ok', lineKey, rows: afterUndo(r.value, events) };
 }
 
 /** The unit a weighing step's gross and tare are recorded in (the block's; kg). */
@@ -86,7 +87,7 @@ export const weightUnit = (doc: MasterDoc, key: StepKey) => {
  */
 export async function takeFromMms(app: FastifyInstance, doc: MasterDoc, key: StepKey, current: StepView, batchNo: string):
   Promise<{ ok: true; take: Taken; lot?: string; balance: string } | { ok: false; problems: string[] }> {
-  const d = await dispenses(app, doc, key, batchNo);
+  const d = await dispenses(app, doc, key, batchNo, current.events);
   if (d.state === 'none') return { ok: false, problems: ['Dispensing is not done in MMS for this batch record: type the gross and tare weights.'] };
   if (d.state === 'down') return { ok: false, problems: ['MMS does not answer now: type the gross and tare weights from the balance print.'] };
   const stage = doc.stages[key.stage]!;
@@ -123,7 +124,7 @@ export function takenValues(t: Taken): { values: Record<string, Value>; source: 
 export async function dispenseChanged(app: FastifyInstance, doc: MasterDoc, v: StepView, batchNo: string): Promise<string | null> {
   const s = v.source.gross;
   if (!s || s.from !== 'mms' || !s.ref) return null;
-  const d = await dispenses(app, doc, v.key, batchNo);
+  const d = await dispenses(app, doc, v.key, batchNo, v.events);
   if (d.state !== 'ok') return null;
   const now = d.rows.filter(counts).map((r) => r.dispenseId).sort();
   return now.join(',') === s.ref.split(',').sort().join(',') ? null

@@ -96,7 +96,7 @@ export function useLims(url: string | null, again?: unknown): LimsPicks | null {
 export interface DispenseRead { link: 'ok' | 'none' | 'down'; lineKey: string | null; problems: string[]; net?: { value: string; unit: string }; lot?: string;
   rows: { dispenseId: string; lotNumber: string; containerNo: number | null; gross: string; tare: string; net: string; unit: string; balanceCode: string | null; balanceSerial: string | null;
     entry: string; toleranceResult: string; exceptionReason: string | null; qaDecidedBy: string | null; weighedBy: string | null; weighedAt: string | null; verifiedBy: string | null;
-    status: string; boothCode: string | null; simulated?: boolean }[] }
+    status: string; boothCode: string | null; simulated?: boolean; beforeUndo?: boolean }[] }
 export function useDispense(url: string | null, again?: unknown): DispenseRead | null {
   const [r, setR] = useState<{ url: string; read: DispenseRead } | null>(null);
   useEffect(() => {

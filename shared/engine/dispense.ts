@@ -115,14 +115,28 @@ export interface Dispense {
   boothCode: string | null; dataAsOf: string | null;
   // Appended by MMS (contract final, 29 Nov 2026): the weight came from a simulated balance; the product the row is for.
   simulated: boolean; product: string | null;
+  // Fix 30 Nov 2026: weighed before the step was last undone ("Undo: weigh another lot"): it never counts, the material
+  // goes back to its lot in MMS and the line is weighed again (batch_requirement_v1.undone_at tells MMS). TrueBatch's own.
+  beforeUndo?: boolean;
 }
 
 /**
- * Whether a weighing counts: dispensed (not cancelled), and not refused by QA in MMS (a weighing typed or outside
- * tolerance that QA refused: its stock went back, so it never counts).
+ * Whether a weighing counts: dispensed (not cancelled), not refused by QA in MMS (a weighing typed or outside
+ * tolerance that QA refused: its stock went back, so it never counts), and not made before the step was last undone.
  */
-export const counts = (r: Pick<Dispense, 'status' | 'entry' | 'toleranceResult'>) =>
-  r.status === 'dispensed' && r.entry !== 'typed_qa_refused' && r.toleranceResult !== 'outside_qa_refused';
+export const counts = (r: Pick<Dispense, 'status' | 'entry' | 'toleranceResult' | 'beforeUndo'>) =>
+  r.status === 'dispensed' && r.entry !== 'typed_qa_refused' && r.toleranceResult !== 'outside_qa_refused' && !r.beforeUndo;
+
+/**
+ * Fix 30 Nov 2026 (end-to-end run TB260013): the weighings MMS made before the step was last undone are marked
+ * beforeUndo (they never count: the step weighs again, MMS gives their material back). A weighing without a time counts.
+ */
+export function afterUndo<R extends Pick<Dispense, 'weighedAt'>>(rows: readonly R[], events: readonly { kind: string; at: Date | string }[]): (R & { beforeUndo?: boolean })[] {
+  const undone = events.filter((e) => e.kind === 'undone').at(-1);
+  if (!undone) return [...rows];
+  const at = new Date(undone.at).getTime();
+  return rows.map((r) => (r.weighedAt && new Date(r.weighedAt).getTime() < at ? { ...r, beforeUndo: true } : r));
+}
 
 /** What a weighing step takes from MMS: the lot, the balance, the sums of the gross and tare weights in the field's unit. */
 export interface Taken { lot: string; balanceCode: string; gross: string; tare: string; net: string; unit: string; ref: string; shown: string; asOf: string | null;
