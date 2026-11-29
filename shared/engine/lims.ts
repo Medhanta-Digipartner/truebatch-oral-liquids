@@ -36,6 +36,9 @@ export interface Coa {
   decidedAt: string | null; decidedBy: string | null; specNumber: string | null; specVersion: number | null; rejected?: boolean;
   /** Round 42: the lab request of an in-process sample (lab_request_v1.request_id); null for other purposes. */
   requestId?: string | null;
+  /** Fix 30 Nov 2026: the type of the specification the CoA is on ('In-process', 'Finished product', …; coa_v1.spec_type),
+   * null from a LIMS without the column. */
+  specType?: string | null;
 }
 /** A row of LIMS result_v1 of an approved CoA, as read; `reported` is the figure as reported (null before LIMS kept it). */
 export interface QcResult {
@@ -75,6 +78,10 @@ export function coaRefusal(c: Coa, want: CoaFor): string | null {
     if (c.purpose !== 'in_process') return `CoA ${no} is of a ${c.purpose ?? 'other'} sample: only an in-process report of request ${want.request} (this step) may be used.`;
     if (!requestFits(c.requestId, want.request)) return `In-process report ${no} is for request ${c.requestId ?? '—'}, not request ${want.request} (this step) or an earlier round of it.`;
     return null;
+  }
+  // Fix 30 Nov 2026 (TL260009): a release CoA on an in-process specification, or of a lab request, is not a release CoA.
+  if (want.kind === 'PRODUCT' && c.purpose !== 'in_process' && (c.specType?.trim().toLowerCase() === 'in-process' || c.requestId)) {
+    return `CoA ${no} is on ${c.specType?.trim().toLowerCase() === 'in-process' ? `the in-process specification ${c.specNumber ?? ''}${c.specVersion ? ` v${c.specVersion}` : ''}`.replace(/ +$/, '') : `in-process request ${c.requestId}`}: only a CoA on the release specification of ${what} may be used. Ask QC to test the release sample on the release specification in QLIMS.`;
   }
   if (!PURPOSES[want.kind].includes(c.purpose ?? '')) return `CoA ${no} is of a${c.purpose === 'in_process' ? 'n' : ''} ${(c.purpose ?? 'other').replace(/_/g, '-')} sample: only the ${PURPOSES[want.kind].join(' or ')} CoA of ${what} may be used.`;
   return null;

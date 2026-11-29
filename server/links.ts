@@ -234,20 +234,22 @@ export const recruitmentClient = (l: Link) => ({
 // the end by LIMS, are read through to_jsonb too: a LIMS without them gives none.
 // Round 44: result_v1's ipc_field (the TrueBatch field an in-process result answers: LIMS's in-process specification
 // names it per test), appended at the end by LIMS, read the same way: an older LIMS gives null (matched by unit only).
+// Fix 30 Nov 2026: coa_v1's spec_type (the specification's type, 'In-process' for an in-process one), appended at the
+// end by LIMS, read the same way: a LIMS without it gives null.
 // Round 45: result_v1's ipc_code (the code of the lab request's test the result answers, lab_request_v1 tests[].code),
 // appended at the end by LIMS, read the same way: a LIMS without it gives null (the round 44 rule).
 type CoaRow = { coa_id: string; coa_number: string | null; sample_number: string; lot_number: string | null; item_kind: string | null; item_master_id: string | null;
   item_code: string | null; item_name: string | null; purpose: string | null; decision: string; decided_at: string | null; decided_by: string | null;
-  spec_number: string | null; spec_version: number | null; rejected: boolean; request_id: string | null };
+  spec_number: string | null; spec_version: number | null; rejected: boolean; request_id: string | null; spec_type: string | null };
 const coaOf = (r: CoaRow): Coa => ({ coaId: r.coa_id, coaNumber: r.coa_number, sampleNumber: r.sample_number, lotNumber: r.lot_number, itemKind: r.item_kind,
   itemMasterId: r.item_master_id, itemCode: r.item_code, itemName: r.item_name, purpose: r.purpose, decision: r.decision, decidedAt: r.decided_at,
-  decidedBy: r.decided_by, specNumber: r.spec_number, specVersion: r.spec_version, rejected: r.rejected, requestId: r.request_id });
+  decidedBy: r.decided_by, specNumber: r.spec_number, specVersion: r.spec_version, rejected: r.rejected, requestId: r.request_id, specType: r.spec_type });
 export const limsClient = (l: Link) => ({
   // The CoAs of a lot or batch number (every decision: the app says why one may not be used).
   coas: (lotNumber: string) => l.read(async (q, v) => (await q<CoaRow[]>`
     select c.coa_id::text, c.coa_number, c.sample_number, c.lot_number, c.item_kind, c.item_master_id::text, c.item_code, c.item_name, c.purpose,
       c.decision, c.decided_at::text, c.decided_by, c.spec_number, c.spec_version::int, nullif(to_jsonb(c) ->> 'request_id', '') as request_id,
-      exists (select 1 from ${v('coa_v1')} x where x.coa_id = c.coa_id and x.decision <> 'APPROVED') as rejected
+      nullif(to_jsonb(c) ->> 'spec_type', '') as spec_type, exists (select 1 from ${v('coa_v1')} x where x.coa_id = c.coa_id and x.decision <> 'APPROVED') as rejected
     from ${v('coa_v1')} c where lower(c.lot_number) = lower(${lotNumber.trim()}) order by c.decided_at desc nulls last limit 50`).map(coaOf)),
   // The results of the given CoAs (approved ones, as the app picked them).
   results: (coaIds: string[]) => l.read(async (q, v) => (await q<{ result_id: string; coa_id: string; coa_number: string | null; test_name: string | null;
