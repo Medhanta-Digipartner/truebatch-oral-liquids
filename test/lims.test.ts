@@ -400,7 +400,8 @@ describe('the lab request a step opens (report.lab_request_v1)', () => {
   });
 
   it('TL-14 a step with in-process tests opens its request when it starts; it is done once its result is picked', async () => {
-    const b = await issue([btStep(), {}]);
+    // Only the pH has limits here: it is the one result the step needs before it is signed (limited-values.test.ts).
+    const b = await issue([btStep({ settings: { phLimit: bulkTest.settings.phLimit } }), {}]);
     expect(await requests(b.batchNo)).toEqual([]);
     await as('asha', 'POST', `/api/batches/${b.id}/steps/0.1.0.1/start`, {});
     expect(await requests(b.batchNo)).toEqual([{ request_id: `${b.batchNo}/0.1.0.1`, batch_no: b.batchNo, product_code: 'P', stage_title: 'Stage 0', step_key: '0.1.0.1',

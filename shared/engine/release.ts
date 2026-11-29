@@ -5,7 +5,7 @@
 import type { Permission } from '../../server/auth.js';
 import { findBlock } from '../blocks/index.js';
 import type { MasterDoc } from '../master/schema.js';
-import { openSteps, outOfLimits, stepLabel, timers, type StepView, type Timer } from './batch.js';
+import { limitedMissing, openSteps, outOfLimits, stepLabel, timers, type StepView, type Timer } from './batch.js';
 import { involved, keyId, parseKey, type State, type StepEvent } from './state.js';
 import { failed } from './values.js';
 import { isHand, PROVIDER_NAME, type LinkState, type Source } from './links.js';
@@ -239,6 +239,7 @@ export function batchRefusal(action: BatchAction, v: BatchView, user: { id?: num
   return no(...open, ...undecided, ...(action === 'release' ? v.yieldOut : []));
 }
 
+const SIGNED: readonly State[] = ['done_awaiting_check', 'done', 'checked'];
 /** What QA reviews before release (TL-21): every change, departure and finding of the batch. Signatures are the server's. */
 export function review(doc: MasterDoc, events: readonly StepEvent[], batchEvents: readonly BatchEvent[], now: Date, read?: ReadonlyMap<string, DeviationStatus> | null) {
   const { steps } = openSteps(doc, events, now);
@@ -248,6 +249,9 @@ export function review(doc: MasterDoc, events: readonly StepEvent[], batchEvents
     sentBack: events.filter((e) => e.kind === 'sent_back'),
     late: lateItems(doc, events, now),
     outOfLimits: steps.flatMap((s) => outOfLimits(s).map(([calc, r]) => ({ step: s.id, calc, shown: r.ok ? r.shown : '', notes: notes(s) }))),
+    // End-to-end run 29 Nov 2026: a signed step's value that the master gives limits but that was left empty (signed
+    // before such a value was required): listed with the values out of limits, never "within its limits".
+    notRecorded: steps.filter((s) => SIGNED.includes(s.state)).flatMap((s) => limitedMissing(doc, s).map((label) => ({ step: s.id, label }))),
     inputChanged: steps.filter((s) => s.inputChanged.length).map((s) => ({ step: s.id, changes: s.inputChanged })),
     deviations: deviations(events, batchEvents, read),
     // Owner decision 20 Nov 2026: notes without a number, closed here or sent to Deviations, or waiting for a decision.

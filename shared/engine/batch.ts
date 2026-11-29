@@ -115,6 +115,24 @@ const notYetOf = (st: Step, round: number, results: Current['results']) => {
   const stop = stopName(st);
   return stop && round < maxRounds(st) && failed(results[stop]) ? stop : undefined;
 };
+/**
+ * End-to-end run 29 Nov 2026: the values a step leaves empty although the master gives them limits (an in-process pH or
+ * assay with its limits set, every result field optional): their labels. Such a value is recorded before the step is
+ * signed (picked from QLIMS once QC approved it, or typed while QLIMS cannot be reached), the check and a QA hold wait
+ * for it, and the release review lists one left empty: an empty value is never "within its limits".
+ */
+export function limitedMissing(doc: MasterDoc, v: Pick<StepView, 'key' | 'values'>): string[] {
+  const st = doc.stages[v.key.stage]?.steps[v.key.step];
+  const block = st && findBlock(st.block);
+  if (!st || !block) return [];
+  const fields = askedFields(doc, block);
+  const ref = (x: unknown) => (typeof x === 'string' && x.startsWith('$') ? x.slice(1).replace(/\?$/, '') : undefined);
+  return block.calcs.flatMap((c) => {
+    const f = c.template === 'C1' ? fields.find((x) => x.name === ref(c.args.value)) : undefined;
+    const limit = ref(c.args.limit);
+    return f?.optional && limit && st.settings[limit] !== undefined && v.values[f.name] === undefined ? [f.label] : [];
+  });
+}
 /** The results out of limits: a real limit failure, never a round that is "not yet" (TL-14). */
 export const outOfLimits = (v: StepView) => Object.entries(v.results).filter(([n, r]) => n !== v.notYet && failed(r));
 /** A "not yet" worked line in plain words: the stop check is not reached yet and the rounds go on (a terminated batch: they do not). */
@@ -241,6 +259,7 @@ export function doneProblems(doc: MasterDoc, v: StepView, now: Date): string[] {
   if (!st || !block) return ['This step has no block'];
   const p: string[] = [];
   for (const f of [...block.fields, ...handFields(block.fields, v.source)]) if (!f.optional && v.values[f.name] === undefined) p.push(`${f.label} is not recorded`);
+  for (const label of limitedMissing(doc, v)) p.push(`${label} is not recorded: the master sets its limits`);
   for (const r of Object.values(v.results)) if (!r.ok) p.push(r.message);
   // A value of the lot (its label date, "released", a certificate value) recorded before the step's current lot is the
   // previous lot's: recorded again for this lot before the step is signed (a lot typed by hand after another lot).

@@ -27,6 +27,8 @@ interface Review {
   sentBack: FloorEvent[];
   late: { timer: TimerRow; notes: FloorEvent[] }[];
   outOfLimits: { step: string; calc: string; shown: string; notes: FloorEvent[] }[];
+  // A signed step's value the master gives limits, left empty (end-to-end run 29 Nov 2026).
+  notRecorded: { step: string; label: string }[];
   inputChanged: { step: string; changes: FloorEvent[] }[];
   deviations: { note: number; step: string; reference: string; text: string; open: boolean; status?: string; closedAt?: string | null; filed?: boolean; typed?: boolean; closed?: { personName: string; at: string; payload: { reason?: string } } }[];
   // Owner 15 Nov 2026: every value typed by hand because a link was absent or down, and the Deviations link's state.
@@ -123,7 +125,7 @@ export function ReleaseScreen({ me, id }: { me: Me; id: number }) {
         <Kpi n={r.corrections.length} label="Corrections" tone="warn" />
         <Kpi n={r.sentBack.length} label="Sent back by the checker" tone="warn" />
         <Kpi n={r.late.length} label="Late (timers ran over)" tone="bad" />
-        <Kpi n={r.outOfLimits.length} label="Out of limits" tone="bad" />
+        <Kpi n={r.outOfLimits.length + r.notRecorded.length} label={r.notRecorded.length ? 'Out of limits or not recorded' : 'Out of limits'} tone="bad" />
         <Kpi n={openDevs.length + bulkOpen.length} label={r.deviations.length ? `Open deviations (${r.deviations.length} in all)` : 'Open deviations'} tone="bad" />
         <Kpi n={r.hand.length} label="Typed by hand, not pulled through a link" tone="warn" />
       </div>
@@ -143,9 +145,11 @@ export function ReleaseScreen({ me, id }: { me: Me; id: number }) {
         <Group title="Late: timers that ran over" empty="No timer ran over.">{r.late.map((l) => (
           <li key={l.timer.id} className={l.notes.length ? '' : 'bad'}><b>{l.timer.label}</b><span>Due {plainClock(l.timer.at)}</span>
             <small>{l.notes.length ? l.notes.map((n) => `${numberOf(n) ? `${numberOf(n)}: ` : ''}${n.payload.text} (${n.personName})`).join(' · ') : 'No deviation note'}</small></li>))}</Group>
-        <Group title="Out of limits" empty="Every value was within its limits.">{r.outOfLimits.map((o, i) => (
+        <Group title="Out of limits" empty="Every value was within its limits.">{[...r.outOfLimits.map((o, i) => (
           <li key={i} className="bad"><b>{name(o.step)}</b><span>{words(o.shown)}</span>
-            <small>{o.notes.length ? o.notes.map((n) => `Note${numberOf(n) ? ` ${numberOf(n)}` : ''}: ${n.payload.text} (${n.personName}, ${plainClock(n.at)})`).join(' · ') : 'No note'}</small></li>))}</Group>
+            <small>{o.notes.length ? o.notes.map((n) => `Note${numberOf(n) ? ` ${numberOf(n)}` : ''}: ${n.payload.text} (${n.personName}, ${plainClock(n.at)})`).join(' · ') : 'No note'}</small></li>)),
+          // An empty value the master gives limits is not within them: it was not recorded.
+          ...r.notRecorded.map((x, i) => <li key={`n${i}`} className="bad"><b>{name(x.step)}</b><span>{x.label}: not recorded (the master sets its limits)</span><small>No result</small></li>)]}</Group>
         {r.inputChanged.length > 0 && <Group title="Worked out again after an input changed" empty="">{r.inputChanged.map((x) => (
           <li key={x.step}><b>{name(x.step)}</b><small>{x.changes.map((e) => `${e.personName}, ${plainClock(e.at)}`).join(' · ')}</small></li>))}</Group>}
         <Group title="Deviation notes" empty="No deviation note has a deviation number.">{r.deviations.map((x) => (
