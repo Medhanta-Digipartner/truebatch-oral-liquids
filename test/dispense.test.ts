@@ -379,3 +379,29 @@ describe('the weighing step with the MMS link off', () => {
     expect((await published(b.batchNo, off)).map((r) => [r.line_key, r.target_quantity, r.dispensed])).toEqual([['pvp', '1', true], ['api', null, false], ['lactose', null, false]]);
   });
 });
+
+describe('the stock check of a weighing taken from MMS (end-to-end run 30 Nov 2026)', () => {
+  it('MMS took the weighed quantity off the lot when it dispensed it: not asked of what is left again, nor taken off again for the next use of the lot', async () => {
+    // MMS dispensed 1 kg of PVP-3 to the batch: its balance after dispensing is 0.4 kg.
+    await t.owner.unsafe(`alter table ${MMS}.lot_v1 add column if not exists stock_after_use numeric;
+      insert into ${MMS}.lot_v1 (lot_number, kind, material_master_id, material_code, status, expiry_date, qc_report_ref, stock, unit, stock_after_use) values
+        ('PVP-3', 'material', '${PVP}', 'MAT-003', 'approved', '2099-01-31', 'QC-26-303', 0.4, 'kg', 0.4)`);
+    const b = await issue();
+    await act(b.id, '0.1.0.1', 'start');
+    await weigh(b.batchNo, 'pvp', PVP_ROW(1, '1.100', '0.100', '1.000', 'kg', 'PVP-3'));
+    const r = await take(b.id, '0.1.0.1');
+    expect(r.statusCode, r.body).toBe(200);
+    const d = await done(b.id, '0.1.0.1');
+    expect(d.statusCode, d.body).toBe(200);
+    // The next batch weighs the same lot without MMS dispensing (typed): the 1 kg MMS took is not taken off its 0.4 kg again.
+    const c = await issue();
+    await act(c.id, '0.1.0.1', 'start');
+    await t.owner.unsafe(`revoke select on ${MMS}.dispense_v1 from truebatch_liquids_app`);
+    try {
+      const x = await record(c.id, '0.1.0.1', { lot: 'PVP-3', balance: 'eq-bal', gross: '0.400', tare: '0.100' });
+      expect(x.statusCode, x.body).toBe(200);
+      // More than the 0.4 kg left is still refused.
+      expect(await problems(record(c.id, '0.1.0.1', { gross: '0.600' }))).toEqual([expect.stringMatching(/^Lot PVP-3 has (only )?0.4 kg/)]);
+    } finally { await t.owner.unsafe(`grant select on ${MMS}.dispense_v1 to truebatch_liquids_app`); }
+  });
+});

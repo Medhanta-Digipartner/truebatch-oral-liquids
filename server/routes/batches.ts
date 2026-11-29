@@ -17,7 +17,7 @@ import { blocking, masterChecks } from '../../shared/master/checks.js';
 import type { MasterDoc } from '../../shared/master/schema.js';
 import { Dec } from '../../shared/templates/index.js';
 import {
-  ACTIONS, BATCH_ACTIONS, NOTE_ACTIONS, NOTE_EVENTS, CERTIFICATE, DEVIATION_DONE, LINK_OF, bulkRefusal, MATERIAL_USE, batchRefusal, filedKey, inLotUnit, issuedLots, bulkLeft, returnProblems, returnsOf, usedQuantity, usesOfLot, stepLabel, stepPlace, stepTitle, handFields, isHand, batchView, doneProblems, limitedMissing, evaluate, lateItems, openSteps, parseKey, readValue, refusal, review, timers,
+  ACTIONS, BATCH_ACTIONS, NOTE_ACTIONS, NOTE_EVENTS, CERTIFICATE, DEVIATION_DONE, LINK_OF, bulkRefusal, MATERIAL_USE, batchRefusal, filedKey, inLotUnit, issuedLots, bulkLeft, returnProblems, returnsOf, usedQuantity, usesOfLot, takenFromMms, stepLabel, stepPlace, stepTitle, handFields, isHand, batchView, doneProblems, limitedMissing, evaluate, lateItems, openSteps, parseKey, readValue, refusal, review, timers,
   trainingCheck, trainingTyped, coaText, resultText, inProcessText, isPick, keyId, labRequestId, labTests, ipcCodes, currentValues, endsTheRounds, requestRound, type Training,
   type Action, type BatchAction, type BatchEvent, type BulkChecked, type BulkDeviation, type BulkIssue, type BulkDeviations, type DeviationStatus, type LinkState, type Source, type StageView, type Stored, type StepEvent, type StepKey, type StepView, type Timer, type Value,
 } from '../../shared/engine/index.js';
@@ -477,6 +477,8 @@ async function stockProblem(app: FastifyInstance, tx: Tx, l: LoadedBatch, v: Ste
   const st = l.doc.stages[v.key.stage]!.steps[v.key.step]!;
   const lot = values.lot;
   if (!MATERIAL_USE.includes(st.block.id) || typeof lot !== 'string' || !source.lot || isHand(source.lot)) return null;
+  // Weights taken from MMS dispensing are already off the lot in MMS: not asked of it again.
+  if (takenFromMms(source)) return null;
   const q = usedQuantity(l.doc, st, values, results, openSteps(l.doc, l.events, l.now).steps);
   if (!q) return null;
   const r = await app.links.mms.lot(lot);
@@ -491,6 +493,7 @@ async function stockProblem(app: FastifyInstance, tx: Tx, l: LoadedBatch, v: Ste
   for (const { id } of ids) {
     const b = id === l.batch.id ? l : (await loadBatch(tx, id))!;
     for (const u of usesOfLot(b.doc, openSteps(b.doc, b.events, b.now).steps, lot, returnsOf(b.batchEvents))) {
+      if (takenFromMms(u.step.source)) continue; // already off the lot in MMS (taken from MMS dispensing)
       const n = inLotUnit(u.quantity, unit) ?? 0;
       if (id === l.batch.id && u.step.id === v.id) mine = mine.plus(n);
       else used = used.plus(n);

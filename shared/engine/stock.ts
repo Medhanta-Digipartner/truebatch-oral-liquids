@@ -8,6 +8,7 @@ import { materialLines, type MasterDoc, type Step } from '../master/schema.js';
 import { Dec } from '../templates/index.js';
 import type { Stored, Value } from './values.js';
 import type { StepView } from './batch.js';
+import type { Source } from './links.js';
 
 // The blocks whose material the other products read as used (material_use_v1 of both products).
 // Round 46: a device assembly's component (issued less returned, its "net"), as a weighing's net (db/migrations/0025).
@@ -102,6 +103,16 @@ export function materialUses(doc: MasterDoc, steps: readonly StepView[], returns
     return { ...u, quantity: { ...u.quantity, value: new Dec(u.quantity.value).minus(take).toString() } };
   }).reverse();
 }
+
+/**
+ * Weights taken from MMS dispensing ("Take from MMS": the gross weight names MMS's weighings, server/dispense.ts): MMS
+ * took that quantity off the lot when it dispensed it, so it is already out of the lot's stock MMS shows (and MMS counts
+ * the step's use once with it, D-75). End-to-end run 30 Nov 2026: the stock check asked the lot for it a second time.
+ */
+export const takenFromMms = (source: Readonly<Record<string, Source | undefined>>): boolean => {
+  const s = source.gross;
+  return !!s && s.from === 'mms' && !!s.ref;
+};
 
 /** The steps of a batch that have used a material lot, each with its quantity as published (`returns`: as materialUses). */
 export const usesOfLot = (doc: MasterDoc, steps: readonly StepView[], lot: string, returns: readonly Returned[] = []) =>
