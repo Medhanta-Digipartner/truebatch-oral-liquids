@@ -94,7 +94,16 @@ export interface Dispense {
   gross: string; tare: string; net: string; unit: string; balanceCode: string | null; balanceSerial: string | null; entry: string; toleranceResult: string;
   exceptionReason: string | null; qaDecidedBy: string | null; weighedBy: string | null; weighedAt: string | null; verifiedBy: string | null; status: string;
   boothCode: string | null; dataAsOf: string | null;
+  // Appended by MMS (contract final, 29 Nov 2026): the weight came from a simulated balance; the product the row is for.
+  simulated: boolean; product: string | null;
 }
+
+/**
+ * Whether a weighing counts: dispensed (not cancelled), and not refused by QA in MMS (a weighing typed or outside
+ * tolerance that QA refused: its stock went back, so it never counts).
+ */
+export const counts = (r: Pick<Dispense, 'status' | 'entry' | 'toleranceResult'>) =>
+  r.status === 'dispensed' && r.entry !== 'typed_qa_refused' && r.toleranceResult !== 'outside_qa_refused';
 
 /** What a weighing step takes from MMS: the lot, the balance, the sums of the gross and tare weights in the field's unit. */
 export interface Taken { lot: string; balanceCode: string; gross: string; tare: string; net: string; unit: string; ref: string; shown: string; asOf: string | null;
@@ -116,9 +125,9 @@ export function inUnit(value: string, from: string, to: string): Dec | null {
  * publishes it), not the lot the step's target was worked out for, a weight that is not one, or gross − tare that is not
  * the net. A weighing outside tolerance or typed in MMS was decided there by QA: its decision is kept in the words.
  */
-export function taken(rows: readonly Dispense[], line: { code: string; name: string; materialItemId: string }, unit: string, lotOfStep: string | null):
+export function taken(rows: readonly Dispense[], line: { code: string; name: string; materialItemId: string }, unit: string, lotOfStep: string | null, demo = false):
   { ok: true; value: Taken } | { ok: false; problems: string[] } {
-  const live = rows.filter((r) => r.status === 'dispensed');
+  const live = rows.filter(counts);
   if (!live.length) return { ok: false, problems: [`MMS has no weighing of ${line.code} ${line.name} for this line yet: dispense it in MMS, then take it here.`] };
   const problems: string[] = [];
   const lots = [...new Set(live.map((r) => r.lotNumber.trim().toUpperCase()))];
@@ -134,6 +143,8 @@ export function taken(rows: readonly Dispense[], line: { code: string; name: str
     if (!g || !t || !x) { problems.push(`${no} is in ${r.unit || 'no unit'}, not a weight in ${unit}'s kind.`); continue; }
     if (!new Dec(r.gross).minus(r.tare).eq(new Dec(r.net))) { problems.push(`${no}: gross ${r.gross} − tare ${r.tare} is not its net ${r.net} ${r.unit}.`); continue; }
     if (!r.balanceCode) { problems.push(`${no} names no balance.`); continue; }
+    // A simulated balance (MMS's demo and training balance) never weighs for a batch record, except in a demo installation.
+    if (r.simulated && !demo) { problems.push(`${no} was weighed on a simulated balance (${r.balanceCode}): only a demo or training installation takes it. Weigh it again on a real balance in MMS.`); continue; }
     gross = gross.plus(g); tare = tare.plus(t); net = net.plus(x);
     const m = most.get(r.balanceCode);
     if (!m || x.gt(m)) most.set(r.balanceCode, x);
@@ -143,7 +154,8 @@ export function taken(rows: readonly Dispense[], line: { code: string; name: str
   const one = (r: Dispense) => {
     const qa = r.entry === 'typed_qa_approved' || r.toleranceResult === 'outside_qa_approved'
       ? `; ${[r.entry === 'typed_qa_approved' ? 'typed' : '', r.toleranceResult === 'outside_qa_approved' ? 'outside tolerance' : ''].filter(Boolean).join(' and ')}, approved by QA${r.qaDecidedBy ? ` (${r.qaDecidedBy})` : ''}${r.exceptionReason ? `: ${r.exceptionReason.trim().replace(/[\s.]+$/, '')}` : ''}` : '';
-    return `container ${r.containerNo ?? '—'}: gross ${r.gross} − tare ${r.tare} = net ${r.net} ${r.unit} on ${r.balanceCode}${r.balanceSerial ? ` (S/N ${r.balanceSerial})` : ''}${r.boothCode ? `, booth ${r.boothCode}` : ''}, weighed by ${r.weighedBy ?? '—'}${r.weighedAt ? ` at ${r.weighedAt}` : ''}${r.verifiedBy ? `, verified by ${r.verifiedBy}` : ''}${qa}`;
+    const sim = r.simulated ? ' (SIMULATED BALANCE, demo)' : '';
+    return `container ${r.containerNo ?? '—'}${sim}: gross ${r.gross} − tare ${r.tare} = net ${r.net} ${r.unit} on ${r.balanceCode}${r.balanceSerial ? ` (S/N ${r.balanceSerial})` : ''}${r.boothCode ? `, booth ${r.boothCode}` : ''}, weighed by ${r.weighedBy ?? '—'}${r.weighedAt ? ` at ${r.weighedAt}` : ''}${r.verifiedBy ? `, verified by ${r.verifiedBy}` : ''}${qa}`;
   };
   const asOf = live.map((r) => r.dataAsOf).filter((x): x is string => !!x).sort().at(-1) ?? null;
   return { ok: true, value: {

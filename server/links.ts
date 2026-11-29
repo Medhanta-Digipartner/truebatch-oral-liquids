@@ -151,17 +151,20 @@ export const mmsClient = (l: Link) => ({
   // weighing, several per line; cancelled ones too, the app leaves them out). 'none': MMS publishes no dispense_v1, or
   // TrueBatch may not read it (the platform grants it only where the manifest reads it): dispensing is not done in MMS,
   // so the weights are typed as before; this is not the link being down.
-  dispenses: (batchNo: string, lineKey: string) => l.read(async (q, v) => {
+  // Contract final (29 Nov 2026): simulated and product appended; only this product's rows (product = the manifest's product name).
+  dispenses: (batchNo: string, lineKey: string, product: string) => l.read(async (q, v) => {
     try {
       return (await q<Record<string, string | number | null>[]>`
         select dispense_id::text, batch_number, line_key, material_code, material_master_id::text, lot_number, container_no::int, gross::text, tare::text, net::text, unit,
-          balance_code, balance_serial, entry, tolerance_result, exception_reason, qa_decided_by, weighed_by, weighed_at::text, verified_by, status, booth_code, data_as_of::text
-        from ${v('dispense_v1')} where batch_number = ${batchNo} and line_key = ${lineKey} order by container_no nulls last, weighed_at, dispense_id limit 500`)
+          balance_code, balance_serial, entry, tolerance_result, exception_reason, qa_decided_by, weighed_by, weighed_at::text, verified_by, status, booth_code, data_as_of::text,
+          coalesce((to_jsonb(d) ->> 'simulated')::boolean, false) as simulated, to_jsonb(d) ->> 'product' as product
+        from ${v('dispense_v1')} d where batch_number = ${batchNo} and line_key = ${lineKey} and to_jsonb(d) ->> 'product' = ${product} order by container_no nulls last, weighed_at, dispense_id limit 500`)
         .map((r): Dispense => ({ dispenseId: String(r.dispense_id), batchNumber: String(r.batch_number), lineKey: String(r.line_key), materialCode: s(r.material_code),
           materialMasterId: s(r.material_master_id), lotNumber: String(r.lot_number ?? ''), containerNo: typeof r.container_no === 'number' ? r.container_no : null,
           gross: String(r.gross ?? ''), tare: String(r.tare ?? ''), net: String(r.net ?? ''), unit: String(r.unit ?? ''), balanceCode: s(r.balance_code), balanceSerial: s(r.balance_serial),
           entry: String(r.entry ?? ''), toleranceResult: String(r.tolerance_result ?? ''), exceptionReason: s(r.exception_reason), qaDecidedBy: s(r.qa_decided_by),
-          weighedBy: s(r.weighed_by), weighedAt: s(r.weighed_at), verifiedBy: s(r.verified_by), status: String(r.status ?? ''), boothCode: s(r.booth_code), dataAsOf: s(r.data_as_of) }));
+          weighedBy: s(r.weighed_by), weighedAt: s(r.weighed_at), verifiedBy: s(r.verified_by), status: String(r.status ?? ''), boothCode: s(r.booth_code), dataAsOf: s(r.data_as_of),
+          simulated: (r.simulated as unknown) === true, product: s(r.product) }));
     } catch (e) {
       if (['42P01', '42501'].includes((e as { code?: string }).code ?? '')) return 'none' as const;
       throw e;

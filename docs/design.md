@@ -88,7 +88,11 @@ answering) or **ok**.
   step is signed done), `read_at`, `data_as_of`. The target is worked out in the app and kept in the insert-only
   `batch_requirement` (the latest row of a line counts) when it changes: at issue, after every action on the batch and
   once a minute for every unfinished batch (`server/dispense.ts`, the job of `server/late.ts`). Packing does not migrate
-  it. MMS publishes each weighing (`report.dispense_v1`), read through the MMS link. While TrueBatch may read it, a weigh
+  it. MMS publishes each weighing (`report.dispense_v1`; appended `simulated` and `product`), read through the MMS link: only
+  this product's rows (`product` = the manifest's product name, `truebatch_liquids`), and of those only the weighings that
+  count: dispensed, not cancelled, and not refused by QA in MMS (`typed_qa_refused`, `outside_qa_refused`: their stock
+  went back). A weighing on a simulated balance is refused outside a demo installation; in a demo (`TRUEBATCH_DEMO=1`)
+  it is taken and the record says "SIMULATED BALANCE, demo". While TrueBatch may read it, a weigh
   step takes the lot, the balance and the gross and tare weights from there ("Take from MMS"): the sums of the line's
   dispensed weighings, each converted exactly to the step's kg (g as kg); a weighing in a volume unit is refused (no
   density is assumed: a liquid is weighed). Typing them is refused. The lot is then read from MMS as if picked, the balance

@@ -18,7 +18,7 @@ import { plantText } from '../../../shared/plant-time.js';
 import { dispensingRooms, emptyNote, inLogbook, machineRefusal, roomRefusal } from '../../../shared/engine/picks.js';
 import { materialLines } from '../../../shared/master/schema.js';
 import { perPackText, unitName } from '../../../shared/engine/stock.js';
-import { WEIGHED } from '../../../shared/engine/dispense.js';
+import { counts, WEIGHED } from '../../../shared/engine/dispense.js';
 import { neededText, tickText, trainingOf, trainingText, type Skill, type Training } from '../../../shared/engine/training.js';
 
 type Dialog = { kind: 'done' | 'repeat' | 'check' | 'na' | 'send-back' | 'note' | 'release-hold' } | { kind: 'na-sign'; reason: string } | { kind: 'correct'; field: BlockField };
@@ -431,7 +431,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
 type TrainingRead = { skill: Skill; link: 'ok' | 'absent' | 'down'; ok: boolean; training?: Training; message?: string };
 /** MMS's weighings for the line, as MMS recorded them on its balances, and "Take from MMS" (pull, don't type). */
 function MmsWeighings({ r, unit, can, busy, onAgain, onTake }: { r: DispenseRead; unit: string; can: boolean; busy: boolean; onAgain: () => void; onTake: () => void }) {
-  const live = r.rows.filter((x) => x.status === 'dispensed');
+  const live = r.rows.filter(counts);
   return (
     <div className="fl-field" aria-label="Weighed in MMS">
       <div className="lbl"><span>Weighed in MMS</span><span className="muted small">the weights are taken from MMS, not typed</span></div>
@@ -440,8 +440,9 @@ function MmsWeighings({ r, unit, can, busy, onAgain, onTake }: { r: DispenseRead
           <tbody>{r.rows.map((x) => {
             const qa = x.entry === 'typed_qa_approved' || x.toleranceResult === 'outside_qa_approved';
             return (
-              <tr key={x.dispenseId} className={x.status === 'dispensed' ? '' : 'muted'}>
-                <td>{x.containerNo ?? '—'}{x.status !== 'dispensed' && <small> cancelled</small>}</td><td>{x.lotNumber}</td>
+              <tr key={x.dispenseId} className={counts(x) ? '' : 'muted'}>
+                <td>{x.containerNo ?? '—'}{x.status !== 'dispensed' ? <small> cancelled</small> : !counts(x) ? <small> refused by QA: does not count</small> : null}
+                  {x.simulated && <small className="chip chip-warn"> simulated balance</small>}</td><td>{x.lotNumber}</td>
                 <td className="v">{x.gross} {x.unit}</td><td className="v">{x.tare} {x.unit}</td><td className="v">{x.net} {x.unit}</td>
                 <td>{x.balanceCode ?? '—'}{x.balanceSerial ? <small className="muted"> S/N {x.balanceSerial}</small> : null}</td>
                 <td>{x.weighedBy ?? '—'}{x.weighedAt ? `, ${plainClock(x.weighedAt)}` : ''}{x.verifiedBy ? <small className="muted"> verified by {x.verifiedBy}</small> : null}

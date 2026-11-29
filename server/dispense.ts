@@ -3,7 +3,7 @@ import type { Sql, Tx } from './db.js';
 import { loadBatch, type LoadedBatch } from './routes/batches.js';
 import { findBlock } from '../shared/blocks/index.js';
 import type { MasterDoc } from '../shared/master/schema.js';
-import { lineKeyOf, requirements, taken, targetOfLot, WEIGHED, weighedLine, type Dispense, type Requirement, type Taken } from '../shared/engine/dispense.js';
+import { counts, lineKeyOf, requirements, taken, targetOfLot, WEIGHED, weighedLine, type Dispense, type Requirement, type Taken } from '../shared/engine/dispense.js';
 import { dispensingRooms, machineRefusal } from '../shared/engine/picks.js';
 import type { Source, StepKey, StepView, Value } from '../shared/engine/index.js';
 
@@ -66,7 +66,7 @@ export async function dispenses(app: FastifyInstance, doc: MasterDoc, key: StepK
   const st = doc.stages[key.stage]?.steps[key.step];
   const lineKey = st && WEIGHED[st.block.id] ? lineKeyOf(doc, key) : undefined;
   if (!lineKey || !batchNo) return { state: 'none' };
-  const r = await app.links.mms.dispenses(batchNo, lineKey);
+  const r = await app.links.mms.dispenses(batchNo, lineKey, app.product.id);
   if (r.state === 'down') return { state: 'down', lineKey };
   if (r.state !== 'ok' || r.value === 'none') return { state: 'none' };
   return { state: 'ok', lineKey, rows: r.value };
@@ -93,7 +93,7 @@ export async function takeFromMms(app: FastifyInstance, doc: MasterDoc, key: Ste
   const st = stage.steps[key.step]!;
   const line = weighedLine(doc, st)!;
   const lot = typeof current.values.lot === 'string' ? current.values.lot : null;
-  const t = taken(d.rows, { code: line.code, name: line.name, materialItemId: line.materialItemId }, weightUnit(doc, key), targetOfLot(doc, st) ? lot : null);
+  const t = taken(d.rows, { code: line.code, name: line.name, materialItemId: line.materialItemId }, weightUnit(doc, key), targetOfLot(doc, st) ? lot : null, app.demo);
   if (!t.ok) return t;
   const f = findBlock(st.block)!.fields.find((x) => x.name === 'balance');
   const [equipment, rooms] = await Promise.all([app.master.equipment(), app.master.rooms()]);
@@ -125,7 +125,7 @@ export async function dispenseChanged(app: FastifyInstance, doc: MasterDoc, v: S
   if (!s || s.from !== 'mms' || !s.ref) return null;
   const d = await dispenses(app, doc, v.key, batchNo);
   if (d.state !== 'ok') return null;
-  const now = d.rows.filter((r) => r.status === 'dispensed').map((r) => r.dispenseId).sort();
+  const now = d.rows.filter(counts).map((r) => r.dispenseId).sort();
   return now.join(',') === s.ref.split(',').sort().join(',') ? null
     : 'MMS dispensing of this line changed since the weights were taken (a weighing added or cancelled there): take them from MMS again, then sign.';
 }

@@ -29,7 +29,7 @@ function master(): MasterDoc {
 
 const row = (o: Partial<Dispense>): Dispense => ({ dispenseId: 'd1', batchNumber: 'TB260001', lineKey: 'pvp', materialCode: 'MAT-003', materialMasterId: PVP, lotNumber: 'PVP-1',
   containerNo: 1, gross: '0.700', tare: '0.100', net: '0.600', unit: 'kg', balanceCode: 'BAL-01', balanceSerial: 'SN-77', entry: 'balance', toleranceResult: 'within',
-  exceptionReason: null, qaDecidedBy: null, weighedBy: 'OP ONE', weighedAt: '2026-11-29 10:00', verifiedBy: 'OP TWO', status: 'dispensed', boothCode: 'BTH-1', dataAsOf: null, ...o });
+  exceptionReason: null, qaDecidedBy: null, weighedBy: 'OP ONE', weighedAt: '2026-11-29 10:00', verifiedBy: 'OP TWO', status: 'dispensed', boothCode: 'BTH-1', dataAsOf: null, simulated: false, product: 'truebatch_liquids', ...o });
 const pvp = { code: 'MAT-003', name: 'Povidone K30', materialItemId: PVP };
 
 describe('the requirement and the weighings, worked out in the engine', () => {
@@ -70,6 +70,19 @@ describe('the requirement and the weighings, worked out in the engine', () => {
   it('a weighing outside tolerance or typed in MMS carries QA\'s decision there', () => {
     const t = taken([row({ toleranceResult: 'outside_qa_approved', entry: 'typed_qa_approved', qaDecidedBy: 'QA ONE', exceptionReason: 'Balance printer down; weight checked by QA.' })], pvp, 'kg', null);
     expect(t.ok && t.value.shown).toContain('verified by OP TWO; typed and outside tolerance, approved by QA (QA ONE): Balance printer down; weight checked by QA');
+  });
+
+  it('a weighing QA refused in MMS (typed or outside tolerance) never counts: its stock went back', () => {
+    const t = taken([row({}), row({ dispenseId: 'd2', containerNo: 2, entry: 'typed_qa_refused' }), row({ dispenseId: 'd3', containerNo: 3, toleranceResult: 'outside_qa_refused' })], pvp, 'kg', null);
+    expect(t).toMatchObject({ ok: true, value: { net: '0.6', ref: 'd1' } });
+    expect(taken([row({ entry: 'typed_qa_refused' })], pvp, 'kg', null)).toMatchObject({ ok: false });
+  });
+
+  it('a simulated balance: refused outside a demo installation; taken in a demo, said clearly in the record', () => {
+    const sim = [row({ simulated: true })];
+    expect(taken(sim, pvp, 'kg', null)).toEqual({ ok: false, problems: ['MMS weighing 1 was weighed on a simulated balance (BAL-01): only a demo or training installation takes it. Weigh it again on a real balance in MMS.'] });
+    const demo = taken(sim, pvp, 'kg', null, true);
+    expect(demo.ok && demo.value.shown).toContain('container 1 (SIMULATED BALANCE, demo): gross 0.700');
   });
 
   it('refused in words: none yet, another material, two lots, not the lot of the target, not a weight, gross − tare not the net', () => {
@@ -113,7 +126,8 @@ beforeAll(async () => {
       create table ${MMS}.dispense_v1 (dispense_id uuid default gen_random_uuid(), batch_number text, line_key text, material_code text, material_master_id uuid, lot_number text,
         container_no int, gross numeric, tare numeric, net numeric, unit text, balance_code text, balance_serial text, entry text default 'balance',
         tolerance_result text default 'within', exception_reason text, qa_decided_by text, weighed_by text default 'OP ONE', weighed_at timestamptz default now(),
-        verified_by text, status text default 'dispensed', booth_code text, read_at timestamptz default now(), data_as_of timestamptz default now());
+        verified_by text, status text default 'dispensed', booth_code text, read_at timestamptz default now(), data_as_of timestamptz default now(),
+        simulated boolean default false, product text default 'truebatch_liquids');
       create table ${LB}.equipment_status_v1 (master_id text, code text, kind text, state text, fit_for_use boolean, blockers text[], warnings text[], in_use_batch text,
         cleaned_at timestamptz, cleaned_by text, checked_at timestamptz default now(), read_at timestamptz default now(), data_as_of timestamptz default now());
       insert into ${LB}.equipment_status_v1 (master_id, code, kind, state, fit_for_use, blockers, warnings) values
@@ -243,6 +257,9 @@ describe('the weighing step takes MMS\'s weighings (link on)', () => {
     const b = await issue();
     await act(b.id, '0.1.0.1', 'start');
     await weigh(b.batchNo, 'pvp', `${PVP_ROW(1, '0.700', '0.100', '0.600')}, ${PVP_ROW(2, '500', '100', '400', 'g')}`);
+    // A weighing MMS made for another product's batch record of the same number and line is not this product's.
+    await t.owner.unsafe(`insert into ${MMS}.dispense_v1 (batch_number, line_key, material_code, material_master_id, lot_number, container_no, gross, tare, net, unit, balance_code, product)
+      values ('${b.batchNo}', 'pvp', 'MAT-003', '${PVP}', 'PVP-2', 9, 5, 1, 4, 'kg', 'BAL-01', 'truebatch')`);
     const shown = (await as('asha', 'GET', `/api/batches/${b.id}/dispense?key=0.1.0.1`)).json() as { link: string; rows: Dispense[]; net: { value: string; unit: string }; lot: string };
     expect(shown).toMatchObject({ link: 'ok', lot: 'PVP-1', net: { value: '1', unit: 'kg' } });
     expect(shown.rows.map((r) => [r.containerNo, r.gross, r.tare, r.net, r.unit, r.balanceCode])).toEqual([[1, '0.700', '0.100', '0.600', 'kg', 'BAL-01'], [2, '500', '100', '400', 'g', 'BAL-01']]);
