@@ -87,7 +87,8 @@ export function requirements(doc: MasterDoc, events: readonly StepEvent[], now: 
     const reason = r?.ok ? null : targetReason(doc, st, v.state === 'not_applicable', ofLot && !lot);
     const tolerance = typeof st.settings.tolerance === 'string' && /^\d+(\.\d+)?$/.test(st.settings.tolerance.trim()) ? st.settings.tolerance.trim() : null;
     return [{ key: v.key, lineKey, stepKey: v.id, stepName: stepPlace(doc, v.key), materialCode: line.code, materialMasterId: line.materialItemId, role: line.role,
-      target: r?.ok ? r.value : null, unit: r?.ok ? r.unit : null, tolerance, targetLot: r?.ok && ofLot ? lot : null, reason }];
+      // Fix 30 Nov 2026: the target as weighed and checked (values.ts toWeigh), never the full-precision figure.
+      target: r?.ok ? (typeof r.toWeigh === 'string' ? r.toWeigh : r.value) : null, unit: r?.ok ? r.unit : null, tolerance, targetLot: r?.ok && ofLot ? lot : null, reason }];
   });
 }
 

@@ -6,6 +6,8 @@ import { afterUndo, counts, inUnit, lineKeys, requirements, taken, targetReason,
 import { masterSchema, type MasterDoc } from '../shared/master/schema.js';
 import { call, freshApp, login, proofFor, seedUser, TEST_DATABASE_URL, type TestApp } from './helpers.js';
 import { ev, tablet } from './engine-fixture.js';
+import { evaluate } from '../shared/engine/values.js';
+import { headline } from '../shared/engine/plain.js';
 
 // Dispensing in MMS (owner, 29 Nov 2026): TrueBatch publishes what each weighing step must dispense
 // (report.batch_requirement_v1, the engine's own target) and the weighing step takes MMS's weighings
@@ -45,13 +47,30 @@ describe('the requirement and the weighings, worked out in the engine', () => {
   it('the target is the engine\'s: a plain line at once; a target of the lot only with the lot, naming it; a filler once the lines it compensates are weighed', () => {
     const none = requirements(tablet(), [], new Date());
     expect(none.map((r) => [r.lineKey, r.target, r.unit, r.tolerance, r.targetLot, r.role])).toEqual([
-      ['pvp', '1', 'kg', '0.5', null, 'excipient'], ['api', null, null, '0.5', null, 'api'], ['lactose', null, null, '0.5', null, 'excipient']]);
+      ['pvp', '1.000', 'kg', '0.5', null, 'excipient'], ['api', null, null, '0.5', null, 'api'], ['lactose', null, null, '0.5', null, 'excipient']]);
     expect(none[0]).toMatchObject({ stepKey: '0.1.0.1', stepName: 'Binder solution › Weigh a material: Povidone K30', materialCode: 'MAT-003', materialMasterId: 'mat-pvp' });
     const lot = { lot: 'API-1', assay: { value: '99.1', unit: '%' }, lod: { value: '0.4', unit: '%' } };
     const api = requirements(tablet(), [ev('started', '1.1.0.1'), ev('value', '1.1.0.1', { payload: { values: lot } })], new Date()).find((r) => r.lineKey === 'api')!;
     // 100.0 mg/mL × 100 L = 10.000 kg; × 100 / (99.1 × (100 − 0.4) / 100) on the dried basis.
     expect(api).toMatchObject({ targetLot: 'API-1', unit: 'kg' });
-    expect(Number(api.target)).toBeCloseTo(10 * 100 / (99.1 * 0.996), 9);
+    // Fix 30 Nov 2026: published as weighed and checked (3 decimals, at least 4 significant figures), never 50 digits.
+    expect(api.target).toBe((10 * 100 / (99.1 * 0.996)).toFixed(3));
+  });
+
+  it('fix 30 Nov 2026 (TL260009): a small target is published and checked as the step shows it (4 significant figures), so MMS and TrueBatch agree', () => {
+    const d = tablet();
+    // A line of 0.2014074… mg per mL: 0.020140743… kg for the 100 L batch (the assay-adjusted API target of the run).
+    d.formula.find((l) => l.key === 'pvp')!.mg = '0.201407435156876';
+    const [r] = requirements(d, [], new Date());
+    expect([r!.target, r!.unit]).toEqual(['0.02014', 'kg']);
+    const at = (net: string) => evaluate(d, [ev('started', '0.1.0.1'), ev('value', '0.1.0.1', { payload: { values: { gross: { value: net, unit: 'kg' }, tare: { value: '0', unit: 'kg' } } } })], { stage: 0, sub: 1, step: 0, round: 1 },
+      { gross: { value: net, unit: 'kg' }, tare: { value: '0', unit: 'kg' } });
+    const out = at('0.0200');
+    expect(out.target).toMatchObject({ toWeigh: '0.02014' });
+    expect(headline(out.target!)).toBe('0.02014 kg');
+    // 0.0200 kg against 0.02014 kg is −0.7 %: out of ± 0.5 % (MMS, reading the published 0.02014 kg, says the same).
+    expect(out.netCheck).toMatchObject({ check: { pass: false, shown: expect.stringMatching(/^0\.0200+ kg is -0\.7 % from 0\.02014 kg \(target\); limit ± 0\.5 %: OUT OF LIMITS$/) } });
+    expect(at('0.02005').netCheck).toMatchObject({ check: { pass: true } });
   });
 
   it('target_reason: why a target is not known yet, in words for the booth; null once it is', () => {
@@ -223,7 +242,7 @@ describe('batch_requirement_v1: what each weighing step must dispense, read by M
     const b = await issue();
     const rows = await published(b.batchNo);
     expect(rows.map((r) => [r.line_key, r.step_key, r.material_code, r.role, r.target_quantity, r.unit, r.tolerance_pct, r.target_lot_number, r.dispensed, r.target_reason])).toEqual([
-      ['pvp', '0.1.0.1', 'MAT-003', 'excipient', '1', 'kg', '0.5', null, false, null],
+      ['pvp', '0.1.0.1', 'MAT-003', 'excipient', '1.000', 'kg', '0.5', null, false, null],
       ['api', '1.1.0.1', 'MAT-001', 'api', null, null, '0.5', null, false, "lot not picked yet in the batch record (target depends on the lot's assay)"],
       ['lactose', '1.1.1.1', 'MAT-002', 'excipient', null, null, '0.5', null, false, 'compensating filler: worked out after the lines it compensates']]);
     // target_reason is the view's last column (columns are only ever added at the end).
@@ -254,7 +273,7 @@ describe('batch_requirement_v1: what each weighing step must dispense, read by M
     const s = await stepOf(b.id, '1.1.0.1');
     const api = (await published(b.batchNo)).find((r) => r.line_key === 'api')!;
     expect(api).toMatchObject({ target_lot_number: 'API-OK', unit: 'kg', target_reason: null });
-    expect(api.target_quantity).toBe(s.results.target!.value);
+    expect(api.target_quantity).toBe((s.results.target as { toWeigh?: string }).toWeigh);
     // The lactose compensates the API's adjusted quantity (T10): known now, and not a target of a lot.
     const lac = (await published(b.batchNo)).find((r) => r.line_key === 'lactose')!;
     expect(lac.target_quantity).not.toBeNull();
@@ -406,7 +425,7 @@ describe('the weighing step with the MMS link off', () => {
     expect(s.values).toMatchObject({ gross: { value: '1.350', unit: 'kg' }, tare: { value: '0.350', unit: 'kg' } });
     expect(s.source.gross).toBeUndefined();
     expect((await done(b.id, '0.1.0.1', off)).statusCode).toBe(200);
-    expect((await published(b.batchNo, off)).map((r) => [r.line_key, r.target_quantity, r.dispensed])).toEqual([['pvp', '1', true], ['api', null, false], ['lactose', null, false]]);
+    expect((await published(b.batchNo, off)).map((r) => [r.line_key, r.target_quantity, r.dispensed])).toEqual([['pvp', '1.000', true], ['api', null, false], ['lactose', null, false]]);
   });
 });
 

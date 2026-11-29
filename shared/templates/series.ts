@@ -142,15 +142,23 @@ export interface Around {
   readonly name?: string;
   readonly plusMinusPercent?: string;
   /** Show the centre rounded to this many decimals (at least 4 significant figures), as the step shows the target it
-   *  came from ("2.234 kg"), not cut ("2.2339… kg"). Display only: the check reads the full value. */
+   *  came from ("2.234 kg"), not cut ("2.2339… kg"). Fix 30 Nov 2026: the check reads that rounded centre too (the
+   *  target as weighed and published to MMS, roundedCentre). */
   readonly centreDecimals?: number;
   /** Absolute ± in the centre's unit, e.g. "15.0 mg". */
   readonly plusMinus?: Q;
 }
 
+/** The decimals a centre or target is rounded to: `dp`, more for a small value (at least 4 significant figures). */
+export const centreDecimalsOf = (v: Dec, dp: number) => (!v.isZero() && v.abs().lt(1) ? Math.max(dp, 3 - Math.floor(Dec.log10(v.abs()).toNumber())) : dp);
 /** A centre or target rounded for the worked line: `dp` decimals, more for a small value (at least 4 significant figures). */
-export const roundedText = (v: Dec, unit: string, dp: number) =>
-  `${fmt(v, !v.isZero() && v.abs().lt(1) ? Math.max(dp, 3 - Math.floor(Dec.log10(v.abs()).toNumber())) : dp)}${unit ? ` ${unit}` : ''}`;
+export const roundedText = (v: Dec, unit: string, dp: number) => `${fmt(v, centreDecimalsOf(v, dp))}${unit ? ` ${unit}` : ''}`;
+/**
+ * Fix 30 Nov 2026 (end-to-end run TL260009): a weighing target as it is weighed and checked, rounded half up as the
+ * step shows it (centreDecimalsOf): 0.020140743… kg is 0.02014 kg, 2.23391 kg is 2.234 kg. The same figure is published
+ * to MMS (batch_requirement_v1.target_quantity), so MMS and TrueBatch judge a weighing against one target.
+ */
+export const roundedCentre = (v: Dec, dp: number) => new Dec(fmt(v, centreDecimalsOf(v, dp)));
 
 export type C1Input = { readonly value: Q | ResultValue; readonly limit: Limit } | { readonly value: Q | ResultValue; readonly around: Around };
 
@@ -164,7 +172,7 @@ export function c1WithinLimits(i: C1Input): Outcome<{ readonly deviation?: Dec }
     }
     const a = i.around;
     const c0 = parseAny(a.centre, 'The centre value');
-    const c = a.centreDecimals !== undefined ? { ...c0, text: roundedText(c0.v, c0.unit.symbol, a.centreDecimals) } : c0;
+    const c = a.centreDecimals !== undefined ? { ...c0, v: roundedCentre(c0.v, a.centreDecimals), text: roundedText(c0.v, c0.unit.symbol, a.centreDecimals) } : c0;
     sameKind([p, c], 'Within limits');
     if ((a.plusMinusPercent === undefined) === (a.plusMinus === undefined)) refuse('Give the band either as ± % or as ± an amount (one of them)');
     const dev = to(p, c.unit).minus(c.v);

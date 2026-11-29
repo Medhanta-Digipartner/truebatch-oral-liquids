@@ -25,6 +25,8 @@ export function headline(r: Stored): string | null {
   if (!r.ok) return null;
   // The expiry (T27) is a month ("10/2028"), not the shelf life it is worked out from.
   if (typeof r.expiry === 'string' && /^\d{4}-\d{2}$/.test(r.expiry)) return `${r.expiry.slice(5)}/${r.expiry.slice(0, 4)}`;
+  // Fix 30 Nov 2026: a weighing target as it is weighed and checked (values.ts toWeigh): "0.02014 kg", not "0.020 kg".
+  if (typeof r.toWeigh === 'string') return `${r.toWeigh} ${r.unit}`;
   const rounded = (r.check as { rounded?: string } | undefined)?.rounded;
   // A check decided in words (pass, accept, match) has no figure: its chip or verdict line says it.
   const figure = rounded !== undefined && /\d/.test(rounded) ? rounded : undefined;
