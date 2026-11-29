@@ -14,12 +14,16 @@ export function Exceptions({ me, batchId, batchNo, exceptions, contentHash, devi
   stepName: (step: string) => string; onDone: (notice: string) => Promise<void>;
 }) {
   const [closing, setClosing] = useState<ExceptionRow | null>(null);
+  // Fix 30 Nov 2026: "Send to DIVE" is confirmed with a reason, not filed in one click.
+  const [sending, setSending] = useState<ExceptionRow | null>(null);
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
   const may = can(me, 'exception.decide') && !ended;
-  const send = async (x: ExceptionRow) => {
+  const send = async (x: ExceptionRow, why: string) => {
     setError('');
-    try { await api('POST', `/api/batches/${batchId}/send-exception`, { note: x.note }); await onDone('The note is sent to DIVE, which files it.'); } catch (e) { setError(plainError(e)); }
+    await api('POST', `/api/batches/${batchId}/send-exception`, { note: x.note, reason: why });
+    setSending(null);
+    await onDone('The note is sent to DIVE, which files it.');
   };
   if (!exceptions.length) return <p className="muted rv-none">No deviation note without a number.</p>;
   return (
@@ -32,11 +36,15 @@ export function Exceptions({ me, batchId, batchNo, exceptions, contentHash, devi
             <small>{exceptionText(x, plainClock)}</small>
             {may && x.decision === 'open' && <span className="ex-actions">
               <button onClick={() => { setReason(''); setClosing(x); }}>Close here…</button>
-              {deviationsLink !== 'absent' && <button onClick={() => void send(x)}>Send to DIVE</button>}
+              {deviationsLink !== 'absent' && <button onClick={() => setSending(x)}>Send to DIVE…</button>}
             </span>}
           </li>
         ))}
       </ul>
+      {sending && (
+        <ReasonDialog title="Send the note to DIVE" label="Why it is a deviation for DIVE" hint={`DIVE files a deviation from this note: “${sending.text}”. This cannot be undone here.`}
+          submit="Send to DIVE" onCancel={() => setSending(null)} onSubmit={async (r) => send(sending, r)} />
+      )}
       {closing && !reason && (
         <ReasonDialog title="Close the exception here" label="Reason for closing it here" hint={closing.text} submit="Next: sign"
           onCancel={() => setClosing(null)} onSubmit={async (r) => setReason(r)} />

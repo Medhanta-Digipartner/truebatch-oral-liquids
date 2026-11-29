@@ -441,7 +441,7 @@ describe('production approval, QC approval and QA release', () => {
     expect((await batchAct('meera', 'close-deviation', { note, reason: 'again' })).statusCode).toBe(409);
     // The exception: QA release is not the permission (her signing proof does not carry it); without Deviations linked it can only be closed here.
     expect((await batchSign('meera', 'close-exception', { note: bare, reason: 'x' })).statusCode).toBe(401);
-    expect((await batchAct('dina', 'send-exception', { note: bare })).json()).toMatchObject({ error: 'not_linked', problems: ['DIVE is not linked: close it here.'] });
+    expect((await batchAct('dina', 'send-exception', { note: bare, reason: 'A deviation' })).json()).toMatchObject({ error: 'not_linked', problems: ['DIVE is not linked: close it here.'] });
     expect((await batchAct('dina', 'close-exception', { note: bare, reason: 'x' })).statusCode).toBe(400);
     expect((await batchSign('dina', 'close-exception', { note: bare, reason: 'Swept up and weighed into the rejects' })).statusCode).toBe(200);
     expect((await full()).batch.exceptions).toMatchObject([{ note: bare, decision: 'closed', decided: { personName: 'DINA' } }]);

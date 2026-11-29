@@ -808,8 +808,11 @@ describe('a note without a number is closed here or sent to DIVE (owner decision
     expect(x).toMatchObject({ decision: 'open' });
     expect(await row(x!.note)).toEqual({ decision: 'open', sent_at: null });
     // QA release alone is not the permission.
-    expect((await as('meera', 'POST', `/api/batches/${b.id}/send-exception`, { note: x!.note })).statusCode).toBe(403);
-    const sent = await as('dina', 'POST', `/api/batches/${b.id}/send-exception`, { note: x!.note });
+    expect((await as('meera', 'POST', `/api/batches/${b.id}/send-exception`, { note: x!.note, reason: 'Needs an investigation' })).statusCode).toBe(403);
+    // Fix 30 Nov 2026: never in one click: a reason is asked (the screen confirms it in a dialog) and kept with the decision.
+    expect((await as('dina', 'POST', `/api/batches/${b.id}/send-exception`, { note: x!.note })).statusCode).toBe(400);
+    const sent = await as('dina', 'POST', `/api/batches/${b.id}/send-exception`, { note: x!.note, reason: 'Needs an investigation' });
+    expect((await batch()).exceptions).toMatchObject([{ decision: 'sent', decided: { payload: { reason: 'Needs an investigation' } } }]);
     expect(sent.statusCode, sent.body).toBe(200);
     const r = await row(x!.note);
     expect(r.decision).toBe('sent');

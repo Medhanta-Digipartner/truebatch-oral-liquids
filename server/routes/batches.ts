@@ -378,7 +378,8 @@ const BATCH_BODIES: Record<BatchAction, z.ZodTypeAny> = {
   'close-deviation': z.object({ note: z.number().int().positive(), reason }),
   // Owner decision 20 Nov 2026: a note without a number, closed here (reason, e-signature) or sent to Deviations.
   'close-exception': signBody.extend({ note: z.number().int().positive(), reason }),
-  'send-exception': z.object({ note: z.number().int().positive() }),
+  // Fix 30 Nov 2026: sent with a reason, confirmed in a dialog (no longer one click).
+  'send-exception': z.object({ note: z.number().int().positive(), reason }),
 };
 // GET /api/batches/:id shows the last few events of each step; the full history is per step.
 const LAST_EVENTS = 5;

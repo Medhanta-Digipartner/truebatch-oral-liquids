@@ -103,7 +103,8 @@ export function exceptions(events: readonly StepEvent[], batchEvents: readonly B
 export function exceptionText<T extends string | Date>(x: { decision: Exception['decision']; decided?: { personName?: string; at: T; payload: { reason?: string } } }, clock: (at: T) => string): string {
   if (x.decision === 'open') return 'Exception: waits for a decision (close it here or send it to DIVE)';
   const by = x.decided ? `${x.decided.personName ?? ''}, ${clock(x.decided.at)}` : '';
-  return x.decision === 'closed' ? `Exception closed here by ${by}: ${x.decided?.payload.reason ?? ''}` : `Exception sent to DIVE by ${by}: waiting to be filed there`;
+  return x.decision === 'closed' ? `Exception closed here by ${by}: ${x.decided?.payload.reason ?? ''}`
+    : `Exception sent to DIVE by ${by}${x.decided?.payload.reason ? ` (“${x.decided.payload.reason}”)` : ''}: waiting to be filed there`;
 }
 
 /**
