@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connect, type Sql } from '../server/db.js';
 import { links } from '../server/links.js';
 import { refreshOpen } from '../server/dispense.js';
-import { inUnit, lineKeys, requirements, taken, type Dispense } from '../shared/engine/dispense.js';
+import { inUnit, lineKeys, requirements, taken, targetReason, type Dispense } from '../shared/engine/dispense.js';
 import { masterSchema, type MasterDoc } from '../shared/master/schema.js';
 import { call, freshApp, login, proofFor, seedUser, TEST_DATABASE_URL, type TestApp } from './helpers.js';
 import { ev, tablet } from './engine-fixture.js';
@@ -52,6 +52,26 @@ describe('the requirement and the weighings, worked out in the engine', () => {
     // 100.0 mg/mL × 100 L = 10.000 kg; × 100 / (99.1 × (100 − 0.4) / 100) on the dried basis.
     expect(api).toMatchObject({ targetLot: 'API-1', unit: 'kg' });
     expect(Number(api.target)).toBeCloseTo(10 * 100 / (99.1 * 0.996), 9);
+  });
+
+  it('target_reason: why a target is not known yet, in words for the booth; null once it is', () => {
+    const LOT = "lot not picked yet in the batch record (target depends on the lot's assay)";
+    const FILLER = 'compensating filler: worked out after the lines it compensates';
+    expect(requirements(tablet(), [], new Date()).map((r) => [r.lineKey, r.reason])).toEqual([['pvp', null], ['api', LOT], ['lactose', FILLER]]);
+    // The lot recorded without its certificate values (typed by hand, not yet typed): the target waits for them.
+    const bare = requirements(tablet(), [ev('started', '1.1.0.1'), ev('value', '1.1.0.1', { payload: { values: { lot: 'API-1' } } })], new Date()).find((r) => r.lineKey === 'api')!;
+    expect(bare).toMatchObject({ target: null, reason: "lot's certificate values not complete yet in the batch record" });
+    const lot = { lot: 'API-1', assay: { value: '99.1', unit: '%' }, lod: { value: '0.4', unit: '%' } };
+    expect(requirements(tablet(), [ev('started', '1.1.0.1'), ev('value', '1.1.0.1', { payload: { values: lot } })], new Date()).find((r) => r.lineKey === 'api')!.reason).toBeNull();
+    // A step set not applicable.
+    const na = requirements(tablet(), [ev('not_applicable', '0.1.0.1', { payload: { reason: 'premix bought in' } })], new Date()).find((r) => r.lineKey === 'pvp')!;
+    expect(na).toMatchObject({ target: null, reason: 'step not applicable for this batch' });
+    // The vehicle made up to volume (q.s.): no quantity of its own; a target of a lot by content.
+    const d = tablet();
+    delete d.formula.find((l) => l.key === 'pvp')!.mg;
+    expect(requirements(d, [], new Date()).find((r) => r.lineKey === 'pvp')).toMatchObject({ target: null, reason: 'made up to volume (q.s.): no fixed quantity to dispense' });
+    d.formula[0]!.adjust = { content: { formulaQuantityIs: 'dry' } };
+    expect(targetReason(d, d.stages[1]!.steps[0]!, false, true)).toBe("lot not picked yet in the batch record (target depends on the lot's content)");
   });
 
   it('units convert exactly within a kind, never across kinds', () => {
@@ -181,7 +201,7 @@ const done = async (id: number, key: string, a = t) => act(id, key, 'done', { pr
 const problems = async (p: ReturnType<typeof record>) => ((await p).json() as { problems: string[] }).problems;
 type Req = { batch_number: string; product_code: string; product_master_id: string | null; batch_status: string; line_key: string; step_key: string; step_name: string;
   material_code: string; material_master_id: string | null; role: string; target_quantity: string | null; unit: string | null; tolerance_pct: string | null;
-  target_lot_number: string | null; dispensed: boolean; read_at: Date; data_as_of: Date };
+  target_lot_number: string | null; dispensed: boolean; read_at: Date; data_as_of: Date; target_reason: string | null };
 const published = (batchNo: string, a = t) => a.owner.unsafe<Req[]>(`select *, target_quantity::text as target_quantity, tolerance_pct::text as tolerance_pct
   from ${a.schema}_report.batch_requirement_v1 where batch_number = $1 order by step_key`, [batchNo]);
 const weigh = (batchNo: string, line: string, rows: string) => t.owner.unsafe(`insert into ${MMS}.dispense_v1 (batch_number, line_key, material_code, material_master_id, lot_number,
@@ -194,10 +214,13 @@ describe('batch_requirement_v1: what each weighing step must dispense, read by M
   it('a new batch lists every weighing step: its line, the engine\'s target and tolerance, the batch status (as batch_fact_v1), not yet dispensed', async () => {
     const b = await issue();
     const rows = await published(b.batchNo);
-    expect(rows.map((r) => [r.line_key, r.step_key, r.material_code, r.role, r.target_quantity, r.unit, r.tolerance_pct, r.target_lot_number, r.dispensed])).toEqual([
-      ['pvp', '0.1.0.1', 'MAT-003', 'excipient', '1', 'kg', '0.5', null, false],
-      ['api', '1.1.0.1', 'MAT-001', 'api', null, null, '0.5', null, false],
-      ['lactose', '1.1.1.1', 'MAT-002', 'excipient', null, null, '0.5', null, false]]);
+    expect(rows.map((r) => [r.line_key, r.step_key, r.material_code, r.role, r.target_quantity, r.unit, r.tolerance_pct, r.target_lot_number, r.dispensed, r.target_reason])).toEqual([
+      ['pvp', '0.1.0.1', 'MAT-003', 'excipient', '1', 'kg', '0.5', null, false, null],
+      ['api', '1.1.0.1', 'MAT-001', 'api', null, null, '0.5', null, false, "lot not picked yet in the batch record (target depends on the lot's assay)"],
+      ['lactose', '1.1.1.1', 'MAT-002', 'excipient', null, null, '0.5', null, false, 'compensating filler: worked out after the lines it compensates']]);
+    // target_reason is the view's last column (columns are only ever added at the end).
+    const cols = await t.owner.unsafe<{ name: string }[]>(`select attname as name from pg_attribute where attrelid = '${t.schema}_report.batch_requirement_v1'::regclass and attnum > 0 order by attnum`);
+    expect(cols.map((c) => c.name).slice(-4)).toEqual(['dispensed', 'read_at', 'data_as_of', 'target_reason']);
     expect(rows[0]).toMatchObject({ batch_number: b.batchNo, product_code: 'PRD-001', product_master_id: PRD, batch_status: 'IN_PRODUCTION', material_master_id: PVP,
       step_name: 'Binder solution › Weigh a material: Povidone K30' });
     // A master-data id that is not a uuid (the fixture's) is published as null, never as an error.
@@ -222,7 +245,7 @@ describe('batch_requirement_v1: what each weighing step must dispense, read by M
     expect((await record(b.id, '1.1.0.1', { lot: 'API-OK' })).statusCode).toBe(200);
     const s = await stepOf(b.id, '1.1.0.1');
     const api = (await published(b.batchNo)).find((r) => r.line_key === 'api')!;
-    expect(api).toMatchObject({ target_lot_number: 'API-OK', unit: 'kg' });
+    expect(api).toMatchObject({ target_lot_number: 'API-OK', unit: 'kg', target_reason: null });
     expect(api.target_quantity).toBe(s.results.target!.value);
     // The lactose compensates the API's adjusted quantity (T10): known now, and not a target of a lot.
     const lac = (await published(b.batchNo)).find((r) => r.line_key === 'lactose')!;

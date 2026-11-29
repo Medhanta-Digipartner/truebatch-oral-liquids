@@ -24,6 +24,8 @@ export const WEIGHED: Readonly<Record<string, string>> = { weigh: 'target' };
 export interface Requirement {
   key: StepKey; lineKey: string; stepKey: string; stepName: string; materialCode: string; materialMasterId: string; role: string;
   target: string | null; unit: string | null; tolerance: string | null; targetLot: string | null;
+  // Why the target is not known yet, in words for the person at the MMS booth; null when it is.
+  reason: string | null;
 }
 
 const formulaOf = (st: Step) => Object.values(st.settings).find((v): v is { formula: string; adjusted?: boolean } => typeof v === 'object' && v !== null && 'formula' in v);
@@ -82,10 +84,27 @@ export function requirements(doc: MasterDoc, events: readonly StepEvent[], now: 
     const ofLot = targetOfLot(doc, st);
     const lot = typeof v.values.lot === 'string' ? v.values.lot : null;
     const r = v.state === 'not_applicable' || (ofLot && !lot) ? undefined : evaluate(doc, events, v.key, v.values)[WEIGHED[st.block.id]!];
+    const reason = r?.ok ? null : targetReason(doc, st, v.state === 'not_applicable', ofLot && !lot);
     const tolerance = typeof st.settings.tolerance === 'string' && /^\d+(\.\d+)?$/.test(st.settings.tolerance.trim()) ? st.settings.tolerance.trim() : null;
     return [{ key: v.key, lineKey, stepKey: v.id, stepName: stepPlace(doc, v.key), materialCode: line.code, materialMasterId: line.materialItemId, role: line.role,
-      target: r?.ok ? r.value : null, unit: r?.ok ? r.unit : null, tolerance, targetLot: r?.ok && ofLot ? lot : null }];
+      target: r?.ok ? r.value : null, unit: r?.ok ? r.unit : null, tolerance, targetLot: r?.ok && ofLot ? lot : null, reason }];
   });
+}
+
+/**
+ * Why a weighing step's target is not known yet (batch_requirement_v1.target_reason), in short plain words MMS shows at
+ * the booth. `noLot`: a target of the lot whose lot is not recorded yet.
+ */
+export function targetReason(doc: MasterDoc, st: Step, notApplicable: boolean, noLot: boolean): string {
+  if (notApplicable) return 'step not applicable for this batch';
+  const line = weighedLine(doc, st);
+  const a = line?.adjust;
+  if (noLot) return `lot not picked yet in the batch record (target depends on the lot's ${a?.potency ? 'assay' : 'content'})`;
+  // Oral Liquids: the vehicle made up to volume (q.s.) has no quantity of its own in the formula.
+  if (line && line.mg === undefined) return 'made up to volume (q.s.): no fixed quantity to dispense';
+  if (formulaOf(st)?.adjusted && a?.compensates?.length) return 'compensating filler: worked out after the lines it compensates';
+  if (formulaOf(st)?.adjusted && (a?.potency || a?.content)) return "lot's certificate values not complete yet in the batch record";
+  return 'not worked out yet in the batch record';
 }
 
 /** One weighing MMS made against a line (report.dispense_v1). Numbers as MMS wrote them. */
