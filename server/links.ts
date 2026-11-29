@@ -3,6 +3,7 @@ import type { Sql } from './db.js';
 import type { LinkState, Provider } from '../shared/engine/links.js';
 import type { TrainingRead } from '../shared/engine/training.js';
 import type { Coa, QcResult } from '../shared/engine/lims.js';
+import type { Dispense } from '../shared/engine/dispense.js';
 
 // Links to the other Medhanta products, the Logbook way (platform PL-08, D-02). Each provider is read live through
 // its report views with TrueBatch's own login, from the URL the platform writes only while the link is on
@@ -118,6 +119,7 @@ export const logbookClient = (l: Link) => ({
 
 // ---- MMS: report.lot_v1 and report.lot_test_v1 (planned, with numbers for assay, water and LOD and their basis).
 export const LOT_USABLE = ['approved', 'released'];
+const s = (x: string | number | null | undefined) => (x === null || x === undefined || x === '' ? null : String(x));
 export interface LotTest { test: string; value: string | null; unit: string | null; basis: string | null; reportRef: string | null }
 export interface LotRead {
   lotNumber: string; materialMasterId: string | null; materialCode: string | null; status: string; expiryDate: string | null;
@@ -144,6 +146,26 @@ export const mmsClient = (l: Link) => ({
     const tests = await q<{ test: string; value: string | null; unit: string | null; basis: string | null; report_ref: string | null }[]>`
       select test, value::text, unit, basis, report_ref from ${v('lot_test_v1')} where lot_number = ${lotNumber} and value is not null`;
     return { ...lotOf(r, tests.map((t) => ({ test: t.test, value: t.value, unit: t.unit, basis: t.basis, reportRef: t.report_ref }))), stock: r.stock, unit: r.unit, stockAfterUse: r.stock_after_use };
+  }),
+  // Dispensing in MMS (owner, 29 Nov 2026): MMS's weighings against one line of a batch (report.dispense_v1, one row per
+  // weighing, several per line; cancelled ones too, the app leaves them out). 'none': MMS publishes no dispense_v1, or
+  // TrueBatch may not read it (the platform grants it only where the manifest reads it): dispensing is not done in MMS,
+  // so the weights are typed as before; this is not the link being down.
+  dispenses: (batchNo: string, lineKey: string) => l.read(async (q, v) => {
+    try {
+      return (await q<Record<string, string | number | null>[]>`
+        select dispense_id::text, batch_number, line_key, material_code, material_master_id::text, lot_number, container_no::int, gross::text, tare::text, net::text, unit,
+          balance_code, balance_serial, entry, tolerance_result, exception_reason, qa_decided_by, weighed_by, weighed_at::text, verified_by, status, booth_code, data_as_of::text
+        from ${v('dispense_v1')} where batch_number = ${batchNo} and line_key = ${lineKey} order by container_no nulls last, weighed_at, dispense_id limit 500`)
+        .map((r): Dispense => ({ dispenseId: String(r.dispense_id), batchNumber: String(r.batch_number), lineKey: String(r.line_key), materialCode: s(r.material_code),
+          materialMasterId: s(r.material_master_id), lotNumber: String(r.lot_number ?? ''), containerNo: typeof r.container_no === 'number' ? r.container_no : null,
+          gross: String(r.gross ?? ''), tare: String(r.tare ?? ''), net: String(r.net ?? ''), unit: String(r.unit ?? ''), balanceCode: s(r.balance_code), balanceSerial: s(r.balance_serial),
+          entry: String(r.entry ?? ''), toleranceResult: String(r.tolerance_result ?? ''), exceptionReason: s(r.exception_reason), qaDecidedBy: s(r.qa_decided_by),
+          weighedBy: s(r.weighed_by), weighedAt: s(r.weighed_at), verifiedBy: s(r.verified_by), status: String(r.status ?? ''), boothCode: s(r.booth_code), dataAsOf: s(r.data_as_of) }));
+    } catch (e) {
+      if (['42P01', '42501'].includes((e as { code?: string }).code ?? '')) return 'none' as const;
+      throw e;
+    }
   }),
   // The lots of a material that may be used today, for the pick list.
   usable: (materialId: string, today: string) => l.read(async (q, v) => (await q<LotRow[]>`

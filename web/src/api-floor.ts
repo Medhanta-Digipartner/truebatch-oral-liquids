@@ -90,6 +90,25 @@ export function useLims(url: string | null, again?: unknown): LimsPicks | null {
 }
 
 /**
+ * Dispensing in MMS (owner, 29 Nov 2026): MMS's weighings for a weighing step's line (GET /api/batches/:id/dispense);
+ * null while not read, or while dispensing is not done in MMS or MMS is down (then the weights are typed).
+ */
+export interface DispenseRead { link: 'ok' | 'none' | 'down'; lineKey: string | null; problems: string[]; net?: { value: string; unit: string }; lot?: string;
+  rows: { dispenseId: string; lotNumber: string; containerNo: number | null; gross: string; tare: string; net: string; unit: string; balanceCode: string | null; balanceSerial: string | null;
+    entry: string; toleranceResult: string; exceptionReason: string | null; qaDecidedBy: string | null; weighedBy: string | null; weighedAt: string | null; verifiedBy: string | null;
+    status: string; boothCode: string | null }[] }
+export function useDispense(url: string | null, again?: unknown): DispenseRead | null {
+  const [r, setR] = useState<{ url: string; read: DispenseRead } | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    let live = true;
+    void api<DispenseRead>('GET', url).then((x) => live && setR({ url, read: x }), () => live && setR(null));
+    return () => { live = false; };
+  }, [url, again]);
+  return r && r.url === url && r.read.link === 'ok' ? r.read : null;
+}
+
+/**
  * The master-data ids of the machines and rooms the Logbook has, for their pick lists (shared/engine/picks.ts,
  * inLogbook), and for each one not fit for use the headline of why ("Dirty"), marked in the picker; null while the
  * Logbook link is absent or down, or not read yet (then every item is offered).

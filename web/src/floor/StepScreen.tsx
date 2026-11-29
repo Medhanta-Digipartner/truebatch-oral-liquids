@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { api, ApiError, type Me } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
 import {
-  blockOf, changed, go, headline, plainClock, plainLine, withoutVerdict, plainError, rawOf, sourceWords, stateLabel, stepLink, stepOf, stepTitle, timeLeft, tone, unitOf, useLims, useLinked, useLogbookItems, valueText, words,
-  type BatchDetail, type Block, type Deviation, type ExceptionRow, type BlockField, type FloorEvent, type History, type PickItem, type Step, type StepRow, type Stored,
+  blockOf, changed, go, headline, plainClock, plainLine, withoutVerdict, plainError, rawOf, sourceWords, stateLabel, stepLink, stepOf, stepTitle, timeLeft, tone, unitOf, useDispense, useLims, useLinked, useLogbookItems, valueText, words,
+  type BatchDetail, type DispenseRead, type Block, type Deviation, type ExceptionRow, type BlockField, type FloorEvent, type History, type PickItem, type Step, type StepRow, type Stored,
 } from '../api-floor.js';
 import { Alerts } from './BatchScreen.js';
 import { deviationText, exceptionText } from '../../../shared/engine/release.js';
@@ -18,6 +18,7 @@ import { plantText } from '../../../shared/plant-time.js';
 import { dispensingRooms, emptyNote, inLogbook, machineRefusal, roomRefusal } from '../../../shared/engine/picks.js';
 import { materialLines } from '../../../shared/master/schema.js';
 import { perPackText, unitName } from '../../../shared/engine/stock.js';
+import { WEIGHED } from '../../../shared/engine/dispense.js';
 import { neededText, tickText, trainingOf, trainingText, type Skill, type Training } from '../../../shared/engine/training.js';
 
 type Dialog = { kind: 'done' | 'repeat' | 'check' | 'na' | 'send-back' | 'note' | 'release-hold' } | { kind: 'na-sign'; reason: string } | { kind: 'correct'; field: BlockField };
@@ -116,6 +117,11 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
   const ipUnits = [...new Set(block.fields.filter((f) => f.qc === 'in_process').map((f) => unitOf(f, st)))];
   const ipResults = useLims(ipUnits.length ? `/api/batches/${d.batch.id}/lims?request=${encodeURIComponent(row.id)}&units=${ipUnits.map((u) => encodeURIComponent(encodeURIComponent(u))).join(',')}` : null, last);
   const coating = typeof st.settings.coating === 'string' ? st.settings.coating : undefined;
+  // Dispensing in MMS (owner, 29 Nov 2026): while MMS publishes its weighings for this line, the lot, the balance and the
+  // weights are taken from there ("Take from MMS"), never typed; null: typed as before.
+  const [readMms, setReadMms] = useState(0);
+  const mms = useDispense(WEIGHED[block.id] ? `/api/batches/${d.batch.id}/dispense?key=${encodeURIComponent(row.id)}` : null, `${last}:${readMms}`);
+  const fromMms = (f: BlockField) => !!mms && ['gross', 'tare', 'balance'].includes(f.name);
   const inProcessFor = (f: BlockField): InProcessPicks | undefined => {
     // Round 43: a step started before LIMS in-process requests has none: its in-process fields are typed by hand.
     if (f.qc !== 'in_process' || !ipResults || ipResults.noRequest) return undefined;
@@ -245,7 +251,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
     const src = row.source[f.name];
     // Pulled through a link: shown, never typed over. Certificate values come only with an MMS lot. A pick from LIMS
     // may be picked again (another result or CoA, as a correction).
-    const pulled = (src && src.from !== 'hand' && src.from !== 'lims' && !LINK_OF[f.kind]) || (lotPulled && CERTIFICATE[f.name] !== undefined);
+    const pulled = (src && src.from !== 'hand' && src.from !== 'lims' && !LINK_OF[f.kind]) || (lotPulled && CERTIFICATE[f.name] !== undefined) || fromMms(f);
     if (pulled && v === undefined) return null;
     if (!pulled && (can('record') || (v === undefined && row.state === 'open') || (f.count && v !== undefined))) {
       return (
@@ -323,6 +329,8 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
             <section className="dash-panel" aria-label="Record">
               <div className="panel-head"><h2>Record</h2>{can('record') && <span className="muted">each value is saved when you leave the field</span>}</div>
               {ipResults?.noRequest && <p className="notice warn">This step was started before QLIMS in-process requests: type the in-process results from the QC report. They are marked typed by hand; a second person checks them.</p>}
+              {mms && <MmsWeighings r={mms} unit={shownUnit(block.fields.find((f) => f.name === 'gross') ?? block.fields[0]!)} can={can('record')} busy={busy}
+                onAgain={() => setReadMms((n) => n + 1)} onTake={() => void run(() => post('record', { values: { dispense: 'mms' } }))} />}
               {fields.map(fieldView)}
             </section>
           )}
@@ -421,6 +429,37 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
 
 /** The signer's training in the step's skill, as Recruitment answered when the dialog opened. */
 type TrainingRead = { skill: Skill; link: 'ok' | 'absent' | 'down'; ok: boolean; training?: Training; message?: string };
+/** MMS's weighings for the line, as MMS recorded them on its balances, and "Take from MMS" (pull, don't type). */
+function MmsWeighings({ r, unit, can, busy, onAgain, onTake }: { r: DispenseRead; unit: string; can: boolean; busy: boolean; onAgain: () => void; onTake: () => void }) {
+  const live = r.rows.filter((x) => x.status === 'dispensed');
+  return (
+    <div className="fl-field" aria-label="Weighed in MMS">
+      <div className="lbl"><span>Weighed in MMS</span><span className="muted small">the weights are taken from MMS, not typed</span></div>
+      {r.rows.length === 0 ? <p className="muted">MMS has no weighing for this line yet: dispense it in MMS (booth and balance), then take it here.</p> : (
+        <table className="recorded-table"><thead><tr><th>Container</th><th>Lot</th><th>Gross</th><th>Tare</th><th>Net</th><th>Balance</th><th>Weighed</th></tr></thead>
+          <tbody>{r.rows.map((x) => {
+            const qa = x.entry === 'typed_qa_approved' || x.toleranceResult === 'outside_qa_approved';
+            return (
+              <tr key={x.dispenseId} className={x.status === 'dispensed' ? '' : 'muted'}>
+                <td>{x.containerNo ?? '—'}{x.status !== 'dispensed' && <small> cancelled</small>}</td><td>{x.lotNumber}</td>
+                <td className="v">{x.gross} {x.unit}</td><td className="v">{x.tare} {x.unit}</td><td className="v">{x.net} {x.unit}</td>
+                <td>{x.balanceCode ?? '—'}{x.balanceSerial ? <small className="muted"> S/N {x.balanceSerial}</small> : null}</td>
+                <td>{x.weighedBy ?? '—'}{x.weighedAt ? `, ${plainClock(x.weighedAt)}` : ''}{x.verifiedBy ? <small className="muted"> verified by {x.verifiedBy}</small> : null}
+                  {qa && <small className="muted"> {x.entry === 'typed_qa_approved' ? 'typed' : 'outside tolerance'}, approved by QA{x.qaDecidedBy ? ` (${x.qaDecidedBy})` : ''}{x.exceptionReason ? `: ${x.exceptionReason}` : ''}</small>}</td>
+              </tr>
+            );
+          })}</tbody></table>
+      )}
+      {r.net && live.length > 0 && <p><b>Net in MMS: {r.net.value} {unit}</b>{r.lot ? `, lot ${r.lot}` : ''}{live.length > 1 ? ` (${live.length} weighings)` : ''}</p>}
+      {r.problems.map((p) => <p key={p} className="notice warn">{p}</p>)}
+      <div className="recorded">
+        {can && <button className="big primary" disabled={busy || !live.length || r.problems.length > 0} onClick={onTake}>Take from MMS</button>}
+        <button className="big" disabled={busy} onClick={onAgain}>Read MMS again</button>
+      </div>
+    </div>
+  );
+}
+
 function TrainingCheck({ skill, read, ticked, onTick }: { skill: Skill; read: TrainingRead | null; ticked: boolean; onTick: (b: boolean) => void }) {
   if (!read) return <p className="muted">Reading your training from TIDE…</p>;
   if (read.link === 'ok') return read.ok ? <p className="notice info">Your training: {trainingText(read.training!)}.</p> : <p className="notice bad">{read.message}</p>;

@@ -2,6 +2,7 @@ import type { Sql } from './db.js';
 import { audit } from './audit.js';
 import { loadBatch } from './routes/batches.js';
 import { timers } from '../shared/engine/index.js';
+import { refreshOpen } from './dispense.js';
 
 // A hold time or a periodic check that runs over is recorded once, as a "late" step event, as the Logbook records
 // each overdue limit once. Whether the batch may go on is computed from the times themselves (shared/engine), so it
@@ -42,6 +43,14 @@ export function scheduleLate(sql: Sql, log: (msg: string) => void, everyMs = 60_
       if (n) log(`late: ${n} hold time(s) or periodic check(s) ran over`);
     } catch (e) {
       log(`late check could not run: ${(e as Error).message}`);
+    }
+    // Dispensing in MMS: every unfinished batch's requirement as the engine works it out now (server/dispense.ts), so a
+    // batch issued before batch_requirement_v1, or a target waiting for another step, is listed for MMS.
+    try {
+      const r = await refreshOpen(sql);
+      if (r) log(`dispensing: ${r} requirement line(s) changed`);
+    } catch (e) {
+      log(`dispensing requirement could not be worked out: ${(e as Error).message}`);
     } finally {
       running = false;
     }
