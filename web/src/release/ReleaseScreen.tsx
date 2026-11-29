@@ -23,7 +23,8 @@ import './release.css';
 // done here and covered by the release signature.
 interface Review {
   status: string;
-  corrections: { step: string; field: string; was: Value; now: Value; reason: string; personName: string | null; at: string }[];
+  // outOfLimits (fix 30 Nov 2026): a reading changed before signing while the step was out of limits (the results then).
+  corrections: { step: string; field: string; was: Value; now: Value; reason: string; personName: string | null; at: string; outOfLimits?: string[] }[];
   sentBack: FloorEvent[];
   late: { timer: TimerRow; notes: FloorEvent[] }[];
   outOfLimits: { step: string; calc: string; shown: string; notes: FloorEvent[] }[];
@@ -90,6 +91,7 @@ export function ReleaseScreen({ me, id }: { me: Me; id: number }) {
   const decided = d.batch.status === 'released' || d.batch.status === 'rejected';
   const yields = d.steps.filter((s) => s.results.yield?.ok);
   const openDevs = r.deviations.filter((x) => x.open);
+  const outCorrected = r.corrections.filter((c) => c.outOfLimits?.length);
   const bulkOpen = r.bulk?.state === 'ok' ? r.bulk.open : [];
   const bulkUnchecked = r.bulk && r.bulk.state !== 'ok' ? r.bulk : null;
   const qcTurn = d.batch.status === 'production approved';
@@ -125,7 +127,7 @@ export function ReleaseScreen({ me, id }: { me: Me; id: number }) {
         <Kpi n={r.corrections.length} label="Corrections" tone="warn" />
         <Kpi n={r.sentBack.length} label="Sent back by the checker" tone="warn" />
         <Kpi n={r.late.length} label="Late (timers ran over)" tone="bad" />
-        <Kpi n={r.outOfLimits.length + r.notRecorded.length} label={r.notRecorded.length ? 'Out of limits or not recorded' : 'Out of limits'} tone="bad" />
+        <Kpi n={r.outOfLimits.length + outCorrected.length + r.notRecorded.length} label={r.notRecorded.length ? 'Out of limits or not recorded' : 'Out of limits'} tone="bad" />
         <Kpi n={openDevs.length + bulkOpen.length} label={r.deviations.length ? `Open deviations (${r.deviations.length} in all)` : 'Open deviations'} tone="bad" />
         <Kpi n={r.hand.length} label="Typed by hand, not pulled through a link" tone="warn" />
       </div>
@@ -139,7 +141,7 @@ export function ReleaseScreen({ me, id }: { me: Me; id: number }) {
           <small>{tone(s.results.yield) === 'bad' ? 'out of limits' : 'within limits'}</small></li>)}</ul>
         <Group title="Corrections" empty="No value was corrected.">{r.corrections.map((c, i) => (
           <li key={i}><b>{name(c.step)} · {fieldLabel(c.step, c.field)}</b>
-            <span><s>{valueText(c.was)}</s> → {valueText(c.now)}</span><small>Reason: {c.reason} · {c.personName}, {plainClock(c.at)}</small></li>))}</Group>
+            <span><s>{valueText(c.was)}</s> → {valueText(c.now)}{c.outOfLimits?.length ? ' · corrected out-of-limit reading' : ''}</span><small>Reason: {c.reason} · {c.personName}, {plainClock(c.at)}</small></li>))}</Group>
         <Group title="Sent back by the checker" empty="No step was sent back.">{r.sentBack.map((e) => (
           <li key={e.id}><b>{name(idOf(e))}</b><span>{e.payload.reason}</span><small>{e.personName}, {plainClock(e.at)}</small></li>))}</Group>
         <Group title="Late: timers that ran over" empty="No timer ran over.">{r.late.map((l) => (
@@ -148,6 +150,10 @@ export function ReleaseScreen({ me, id }: { me: Me; id: number }) {
         <Group title="Out of limits" empty="Every value was within its limits.">{[...r.outOfLimits.map((o, i) => (
           <li key={i} className="bad"><b>{name(o.step)}</b><span>{words(o.shown)}</span>
             <small>{o.notes.length ? o.notes.map((n) => `Note${numberOf(n) ? ` ${numberOf(n)}` : ''}: ${n.payload.text} (${n.personName}, ${plainClock(n.at)})`).join(' · ') : 'No note'}</small></li>)),
+          // Fix 30 Nov 2026: a reading out of limits changed before signing stays a finding, with its first value and reason.
+          ...outCorrected.map((c, i) => <li key={`c${i}`} className="bad"><b>{name(c.step)} · {fieldLabel(c.step, c.field)}</b>
+            <span>Corrected out-of-limit reading: <s>{valueText(c.was)}</s> → {valueText(c.now)}</span>
+            <small>Out of limits then: {(c.outOfLimits ?? []).map(words).join(' ')} · Reason: {c.reason} · {c.personName}, {plainClock(c.at)}</small></li>),
           // An empty value the master gives limits is not within them: it was not recorded.
           ...r.notRecorded.map((x, i) => <li key={`n${i}`} className="bad"><b>{name(x.step)}</b><span>{x.label}: not recorded (the master sets its limits)</span><small>No result</small></li>)]}</Group>
         {r.inputChanged.length > 0 && <Group title="Worked out again after an input changed" empty="">{r.inputChanged.map((x) => (
@@ -211,7 +217,7 @@ export function ReleaseScreen({ me, id }: { me: Me; id: number }) {
             {bulkUnchecked && <label>{bulkNotCheckedText(bulkUnchecked)}. Check them in DIVE and type what you found (typed by hand)
               <textarea value={bulkTyped} onChange={(e) => setBulkTyped(e.target.value)} maxLength={500} placeholder="e.g. Checked in DIVE: no open deviation of this bulk batch" /></label>}
             <p className="why">Your signature means: you reviewed the record and its audit trail above ({count(r.corrections.length, 'correction')}, {count(r.sentBack.length, 'step')} sent back,
-              {' '}{count(r.late.length, 'late timer')}, {count(r.outOfLimits.length, 'value')} out of limits, {count(r.deviations.length, 'deviation')}) and the batch is released.</p>
+              {' '}{count(r.late.length, 'late timer')}, {count(r.outOfLimits.length + outCorrected.length, 'value')} out of limits, {count(r.deviations.length, 'deviation')}) and the batch is released.</p>
             <button className="big ok" disabled={blockers.length > 0 || (!!bulkUnchecked && !bulkTyped.trim())} onClick={() => setSigning({ meaning: 'released', action: 'release' })}>Sign: released</button>
           </div>
           <div className="decide reject">
@@ -229,7 +235,7 @@ export function ReleaseScreen({ me, id }: { me: Me; id: number }) {
             {signing.action === 'reject' && <p>Reason: <b>{rejectWhy.trim()}</b></p>}
             {signing.action === 'release' && bulkUnchecked && <p>Bulk deviations, typed by hand: <b>{bulkTyped.trim()}</b></p>}
             {signing.action !== 'qc-approve' && <p>This signature also records your review of the batch's audit trail: {count(r.corrections.length, 'correction')}, {count(r.sentBack.length, 'step')} sent back,
-              {' '}{count(r.late.length, 'late timer')}, {count(r.outOfLimits.length, 'value')} out of limits, {count(r.deviations.length, 'deviation')}, {count(r.notApplicable.length, 'step')} not applicable.</p>}
+              {' '}{count(r.late.length, 'late timer')}, {count(r.outOfLimits.length + outCorrected.length, 'value')} out of limits, {count(r.deviations.length, 'deviation')}, {count(r.notApplicable.length, 'step')} not applicable.</p>}
           </div>
         </SignDialog>
       )}

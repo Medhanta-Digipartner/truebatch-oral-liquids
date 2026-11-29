@@ -18,7 +18,7 @@ import type { MasterDoc } from '../../shared/master/schema.js';
 import { Dec } from '../../shared/templates/index.js';
 import {
   ACTIONS, BATCH_ACTIONS, NOTE_ACTIONS, NOTE_EVENTS, CERTIFICATE, DEVIATION_DONE, LINK_OF, bulkRefusal, MATERIAL_USE, batchRefusal, filedKey, inLotUnit, issuedLots, bulkLeft, returnProblems, returnsOf, usedQuantity, usesOfLot, takenFromMms, stepLabel, stepPlace, stepTitle, handFields, isHand, batchView, doneProblems, limitedMissing, evaluate, lateItems, openSteps, parseKey, readValue, refusal, review, timers,
-  trainingCheck, trainingTyped, coaText, resultText, inProcessText, isPick, keyId, labRequestId, labTests, ipcCodes, currentValues, endsTheRounds, requestRound, type Training,
+  trainingCheck, trainingTyped, outOfLimitsChange, fieldLabel, coaText, resultText, inProcessText, isPick, keyId, labRequestId, labTests, ipcCodes, currentValues, endsTheRounds, requestRound, type Training,
   type Action, type BatchAction, type BatchEvent, type BulkChecked, type BulkDeviation, type BulkIssue, type BulkDeviations, type DeviationStatus, type LinkState, type Source, type StageView, type Stored, type StepEvent, type StepKey, type StepView, type Timer, type Value,
 } from '../../shared/engine/index.js';
 
@@ -356,7 +356,8 @@ const reason = z.string().trim().min(1).max(1000);
 const values = z.record(z.string(), z.unknown());
 const BODIES: Record<Action, z.ZodTypeAny> = {
   start: z.object({}),
-  record: z.object({ values }),
+  // Fix 30 Nov 2026: a reason, needed to change a value recorded while the step is out of limits (outOfLimitsChange).
+  record: z.object({ values, reason: reason.optional() }),
   // trained: the signer ticked "I am trained in …" while Recruitment was not reachable (shared/engine/training.ts).
   done: signBody.extend({ trained: z.boolean().optional() }),
   check: signBody.extend({ trained: z.boolean().optional() }),
@@ -920,6 +921,15 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
               ...(Object.keys(typed.source).length ? { source: typed.source } : {}) };
             const no = await stockProblem(app, tx, l, v, { ...v.values, ...typed.values }, payload.results as Record<string, Stored>, { ...v.source, ...typed.source });
             if (no) throw new StepError(409, 'not_in_stock', [no]);
+            // Fix 30 Nov 2026: a value recorded over another while the step is out of limits needs a reason; the first value
+            // stays in the record (a corrected out-of-limit reading). Otherwise a record carries no reason.
+            const change = action === 'record' ? outOfLimitsChange(l.doc, v, typed.values) : { fields: [], out: [] };
+            if (change.fields.length && !b.reason) {
+              const block = findBlock(l.doc.stages[key.stage]!.steps[key.step]!.block);
+              throw new StepError(409, 'reason_needed', [`${change.out.join('; ')}. Changing ${change.fields.map((f) => fieldLabel(block?.fields ?? [], f)).join(', ')} needs a reason: the first value stays in the record and QA sees the change.`]);
+            }
+            if (change.fields.length) payload.outOfLimits = change.out;
+            else if (action === 'record') delete b.reason;
           }
           if (action === 'done') { const no = await stockProblem(app, tx, l, v, v.values, v.results, v.source); if (no) throw new StepError(409, 'not_in_stock', [no]); }
           // Dispensing in MMS: the weighings taken are still MMS's (none added or cancelled there since).

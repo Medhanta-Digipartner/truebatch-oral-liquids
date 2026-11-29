@@ -6,7 +6,7 @@ import { findBlock, type Block } from '../blocks/index.js';
 import { materialLines, type MasterDoc, type Step } from '../master/schema.js';
 import { keyId, stepState, type EventKind, type State, type StepEvent, type StepKey } from './state.js';
 import { c1WithinLimits, convert, Dec, findUnit } from '../templates/index.js';
-import { currentValues, durationId, durations, evaluate, failed, headerValue, HEADER_WORDS, inputChanges, type Current } from './values.js';
+import { currentValues, sameValue, durationId, durations, evaluate, failed, headerValue, HEADER_WORDS, inputChanges, type Current } from './values.js';
 import { CERTIFICATE, fieldLabel, handEntered, handFields, isHand } from './links.js';
 
 export interface StepView extends Current {
@@ -134,7 +134,20 @@ export function limitedMissing(doc: MasterDoc, v: Pick<StepView, 'key' | 'values
   });
 }
 /** The results out of limits: a real limit failure, never a round that is "not yet" (TL-14). */
-export const outOfLimits = (v: StepView) => Object.entries(v.results).filter(([n, r]) => n !== v.notYet && failed(r));
+export const outOfLimits = (v: Pick<StepView, 'results' | 'notYet'>) => Object.entries(v.results).filter(([n, r]) => n !== v.notYet && failed(r));
+/**
+ * Fix 30 Nov 2026 (data integrity): the recorded values a new record changes while the step shows results out of
+ * limits, and those results in words. A change then needs a reason; the first value stays in the record (values.ts),
+ * in QA's review and in the PDF as a corrected out-of-limit reading. A value recorded for the first time, or the same
+ * value again, is no change.
+ */
+export function outOfLimitsChange(doc: MasterDoc, v: Pick<StepView, 'key' | 'values' | 'results' | 'notYet'>, values: Record<string, unknown>): { fields: string[]; out: string[] } {
+  const out = outOfLimits(v as StepView);
+  const fields = out.length ? Object.keys(values).filter((k) => v.values[k] !== undefined && !sameValue(v.values[k], values[k])) : [];
+  if (!fields.length) return { fields: [], out: [] };
+  const calcs = findBlock(doc.stages[v.key.stage]!.steps[v.key.step]!.block)?.calcs ?? [];
+  return { fields, out: out.map(([n, r]) => `${calcs.find((c) => c.name === n)?.label ?? n}: ${r.ok ? r.shown : ''}`) };
+}
 /** A "not yet" worked line in plain words: the stop check is not reached yet and the rounds go on (a terminated batch: they do not). */
 export const notYetText = (shown: string, terminated = false) => shown.replace(/:\s*OUT OF LIMITS(?: \([^)]*\))?/g, terminated ? ': not reached (terminated)' : ': not reached yet, the rounds go on')
   .replace(/:\s*FAIL\b/g, terminated ? ': not reached (terminated)' : ': not yet, the rounds go on');

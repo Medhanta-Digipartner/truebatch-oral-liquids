@@ -31,6 +31,9 @@ export interface Payload {
   // Where values (or the note's reference) came from: pulled through a link, or typed by hand (links.ts).
   source?: Record<string, Source>;
   timer?: string;
+  // Fix 30 Nov 2026: a value event that changed a recorded value while the step was out of limits: the results out of
+  // limits then, in words (it carries a reason; values.ts keeps the first value as replaced).
+  outOfLimits?: string[];
   [k: string]: unknown;
 }
 export interface StepEvent extends StepKey {

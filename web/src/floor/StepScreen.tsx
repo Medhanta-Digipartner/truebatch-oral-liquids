@@ -203,7 +203,19 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
     await after?.();
     await reload();
   };
-  const record = async (name: string, raw: unknown) => { await post('record', { values: { [name]: raw } }); await reload(); };
+  // Fix 30 Nov 2026: changing a value while the step is out of limits needs a reason (the server says so): asked here,
+  // then recorded with it; the first value stays in the record.
+  const [askWhy, setAskWhy] = useState<{ why: string; done: (reason: string | null) => void } | null>(null);
+  const recordValues = async (values: Record<string, unknown>) => {
+    try { await post('record', { values }); } catch (e) {
+      if (!(e instanceof ApiError) || e.code !== 'reason_needed') throw e;
+      const reason = await new Promise<string | null>((done) => setAskWhy({ why: plainError(e), done }));
+      setAskWhy(null);
+      if (reason === null) throw new Error('Not changed: a value recorded while the step is out of limits changes only with a reason.');
+      await post('record', { values, reason });
+    }
+  };
+  const record = async (name: string, raw: unknown) => { await recordValues({ [name]: raw }); await reload(); };
 
   const rounds = d.steps.filter((s) => same(s.key, row.key));
   const repeatUntil = st.flow.kind === 'repeat-until';
@@ -334,7 +346,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
               {ipResults?.noRequest && <p className="notice warn">This step was started before QLIMS in-process requests: type the in-process results from the QC report. They are marked typed by hand; a second person checks them.</p>}
               {mms && <MmsWeighings r={mms} unit={shownUnit(block.fields.find((f) => f.name === 'gross') ?? block.fields[0]!)} can={can('record')} busy={busy}
                 refused={takeRefused} onAgain={() => { setTakeRefused(null); setReadMms((n) => n + 1); }}
-                onTake={() => void run(async () => { setTakeRefused(null); try { await post('record', { values: { dispense: 'mms' } }); } catch (e) { setTakeRefused(plainError(e)); } })} />}
+                onTake={() => void run(async () => { setTakeRefused(null); try { await recordValues({ dispense: 'mms' }); } catch (e) { setTakeRefused(plainError(e)); } })} />}
               {fields.map(fieldView)}
             </section>
           )}
@@ -406,6 +418,10 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
       )}
       {dialog?.kind === 'release-hold' && (
         <SignDialog meaning="released" what={`${title} · batch ${d.batch.batchNo}: QA hold released, the batch goes on.`} onCancel={() => setDialog(null)} onSign={signed('release-hold')} />
+      )}
+      {askWhy && (
+        <ReasonDialog title="Change a value out of limits" label="Why the value is changed" hint={askWhy.why} submit="Change it" onCancel={() => askWhy.done(null)}
+          onSubmit={async (reason) => askWhy.done(reason)} />
       )}
       {dialog?.kind === 'send-back' && (
         <ReasonDialog title="Send back to the performer" label="What must be looked at again" submit="Send back" onCancel={() => setDialog(null)}
@@ -520,7 +536,8 @@ function Summary({ row, block, mdUnit }: { row: StepRow; block: Block; mdUnit: s
 function Replaced({ h, field, names, label, mdUnit }: { h: History | null; field: string; names: Map<number | null, string | null>; label?: string; mdUnit: string | null }) {
   const list = h?.replaced.filter((r) => r.field === field) ?? [];
   return <>{list.map((r, i) => (
-    <p key={i} className="corrected">{label && `${label}: `}<s>{valueText(r.was, mdUnit)}</s> → {valueText(r.now, mdUnit)} · corrected by {names.get(r.person) ?? '—'}, {plainClock(r.at)}: “{r.reason}”</p>
+    <p key={i} className="corrected">{label && `${label}: `}<s>{valueText(r.was, mdUnit)}</s> → {valueText(r.now, mdUnit)} · {r.outOfLimits?.length ? 'out of limits, changed before signing' : 'corrected'} by {names.get(r.person) ?? '—'}, {plainClock(r.at)}: “{r.reason}”
+      {r.outOfLimits?.length ? <small className="muted"> Out of limits then: {r.outOfLimits.join('; ')}</small> : null}</p>
   ))}</>;
 }
 
@@ -559,8 +576,10 @@ function History_({ h, block, deviations, exceptions }: { h: History | null; blo
   if (!h) return <section className="dash-panel"><div className="skel skel-line w30" /><div className="skel skel-line w60" /></section>;
   const trained = (e: FloorEvent) => { const t = trainingOf(e); return t ? ` · ${trainingText(t)}` : ''; };
   const fields = (e: FloorEvent) => Object.keys(e.payload.values ?? {}).map((k) => fieldLabel(block.fields, k)).join(', ');
+  // Fix 30 Nov 2026: each value as recorded, so a value typed again before signing keeps its first value in the history.
+  const valued = (e: FloorEvent) => Object.entries(e.payload.values ?? {}).map(([k, x]) => `${fieldLabel(block.fields, k)} ${valueText(x as Parameters<typeof valueText>[0])}`).join(', ');
   const what = (e: FloorEvent) => ({
-    started: 'Started', value: `Recorded ${fields(e)}`, done: `Signed: performed${trained(e)}`, checked: `Signed: verified (second person)${trained(e)}`, sent_back: `Sent back: “${e.payload.reason}”`,
+    started: 'Started', value: e.payload.outOfLimits?.length ? `Changed ${valued(e)} (out of limits before): “${e.payload.reason ?? ''}”` : `Recorded ${valued(e)}`, done: `Signed: performed${trained(e)}`, checked: `Signed: verified (second person)${trained(e)}`, sent_back: `Sent back: “${e.payload.reason}”`,
     corrected: `Corrected ${fields(e)}: “${e.payload.reason}”`, not_applicable: `Not applicable: “${e.payload.reason}”`, late: 'Ran over its time (recorded by the server)',
     // The deviation's number and status, read live: the one written with the note, or the one Deviations filed from it.
     note: `Deviation note${((x) => (x ? ` ${deviationText(x)}` : e.payload.reference ? ` ${e.payload.reference}` : ''))(deviations.find((x) => x.note === e.id))}: “${e.payload.text}”${((x) => (x ? ` · ${exceptionText(x, plainClock)}` : ''))(exceptions.find((x) => x.note === e.id))}`, qa_released_hold: 'QA released the hold',

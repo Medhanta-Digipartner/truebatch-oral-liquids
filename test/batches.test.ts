@@ -338,6 +338,46 @@ describe('walking a stage', () => {
   });
 });
 
+// Fix 30 Nov 2026 (data integrity, end-to-end run TB260015): a reading recorded out of limits was typed again before
+// signing with no reason; the history said "Recorded" twice, QA's review "0 values out of limits", the PDF lost it.
+describe('a value recorded out of limits changes only with a reason, and the first value stays in the record', () => {
+  let id: number;
+  beforeAll(async () => { id = (await issue(await effectiveMaster())).id; });
+
+  it('before signing: no reason refused (reason_needed); with a reason kept as a corrected out-of-limit reading', async () => {
+    expect((await act('asha', id, '0.1.0.1', 'start')).statusCode).toBe(200);
+    // 1.150 kg net against the 1.000 kg target (± 0.5 %): out of limits.
+    expect((await act('asha', id, '0.1.0.1', 'record', { values: { lot: 'PVP-2611', ...handLabels('lot', 'lot'), balance: 'eq-bal', ...handLabels('balance', 'machine'), gross: '1.500', tare: '0.350' } })).statusCode).toBe(200);
+    expect((await stepOf(id, '0.1.0.1')).results.netCheck?.check?.pass).toBe(false);
+    // The same value again, or a value recorded for the first time, is no change.
+    expect((await act('asha', id, '0.1.0.1', 'record', { values: { gross: '1.500' } })).statusCode).toBe(200);
+    const no = await act('asha', id, '0.1.0.1', 'record', { values: { gross: '1.350' } });
+    expect(no.statusCode).toBe(409);
+    expect(no.json()).toMatchObject({ error: 'reason_needed', problems: [expect.stringMatching(/OUT OF LIMITS.*Changing Gross weight needs a reason/)] });
+    expect((await act('asha', id, '0.1.0.1', 'record', { values: { gross: '1.350' }, reason: 'Gross read from the wrong balance display' })).statusCode).toBe(200);
+    expect((await stepOf(id, '0.1.0.1')).results.netCheck?.check?.pass).toBe(true);
+    // Within limits now: a change before signing needs no reason (its value stays in the history all the same).
+    expect((await act('asha', id, '0.1.0.1', 'record', { values: { gross: '1.351' } })).statusCode).toBe(200);
+    const h = (await as('viewer', 'GET', `/api/batches/${id}/steps/0.1.0.1/events`)).json() as { events: { kind: string; payload: { values?: Record<string, { value: string }>; reason?: string } }[]; replaced: unknown[] };
+    expect(h.replaced).toEqual([expect.objectContaining({ field: 'gross', was: { value: '1.500', unit: 'kg' }, now: { value: '1.350', unit: 'kg' }, reason: 'Gross read from the wrong balance display',
+      outOfLimits: [expect.stringMatching(/OUT OF LIMITS/)] })]);
+    expect(h.events.filter((e) => e.kind === 'value').map((e) => [e.payload.values?.gross?.value, e.payload.reason])).toEqual([['1.500', undefined], ['1.500', undefined], ['1.350', 'Gross read from the wrong balance display'], ['1.351', undefined]]);
+  });
+
+  it('QA\'s review lists it as a correction with the results out of limits then; the PDF prints the first value', async () => {
+    const r = (await as('meera', 'GET', `/api/batches/${id}/review`)).json() as { corrections: unknown[] };
+    expect(r.corrections).toEqual([expect.objectContaining({ step: '0.1.0.1', field: 'gross', reason: 'Gross read from the wrong balance display', personName: 'ASHA', outOfLimits: [expect.stringMatching(/OUT OF LIMITS/)] })]);
+    const text = await recordText(id);
+    expect(text).toContain('Gross weight: 1.351 kg  CHANGED');
+    expect(text).toMatch(/was ~1\.500 kg~ · OUT OF LIMITS then \(.*\), changed before signing · reason: Gross read from the wrong balance display · ASHA/);
+  });
+
+  it('a correction after signing still asks its reason as before (no second rule)', async () => {
+    expect((await sign('asha', id, '0.1.0.1', 'done')).statusCode).toBe(200);
+    expect((await act('asha', id, '0.1.0.1', 'record', { values: { gross: '1.352' }, reason: 'x' })).json()).toMatchObject({ error: 'wrong_state' });
+  });
+});
+
 describe('production approval, QC approval and QA release', () => {
   let id: number;
   let note: number;

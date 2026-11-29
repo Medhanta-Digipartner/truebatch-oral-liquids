@@ -112,7 +112,8 @@ type StepJson = { id: string; state: string; values: Record<string, unknown>; so
   handFields: { name: string }[]; problems: string[]; contentHash: string; results: Record<string, { ok: boolean; message?: string }> };
 const stepOf = async (id: number, key: string) => ((await as('asha', 'GET', `/api/batches/${id}`)).json() as { steps: StepJson[] }).steps.find((s) => s.id === key)!;
 const act = (who: string, id: number, key: string, action: string, body: object = {}) => as(who, 'POST', `/api/batches/${id}/steps/${key}/${action}`, body);
-const record = (id: number, key: string, values: object) => act('asha', id, key, 'record', { values });
+// reason: a value changed while the step is out of limits (fix 30 Nov 2026: the weighings here are off target).
+const record = (id: number, key: string, values: object, reason?: string) => act('asha', id, key, 'record', { values, ...(reason ? { reason } : {}) });
 const sign = async (who: string, id: number, key: string, action: string) => act(who, id, key, action, { proof: proofFor(who), contentHash: (await stepOf(id, key)).contentHash });
 const problems = async (p: ReturnType<typeof record>) => ((await p).json() as { problems: string[] }).problems;
 const yieldStep = { block: { id: 'stage-yield', version: 1 }, checker: true, settings: { theoretical: '0.100 kg', yieldLimit: { low: '97.0', high: '100.5', unit: '%' } } };
@@ -340,7 +341,7 @@ describe('TL-12 MMS: only released, in-date lots of the material; certificate va
     expect((await stepOf(c.id, '0.1.0.1')).source.assay).toMatchObject({ from: 'mms' });
     await cut(S.mms);
     try {
-      const r = await record(c.id, '0.1.0.1', { lot: 'API-OK', ...handLabels('lot', 'lot'), assay: '98.5' });
+      const r = await record(c.id, '0.1.0.1', { lot: 'API-OK', ...handLabels('lot', 'lot'), assay: '98.5' }, 'Assay typed from the label');
       expect(r.statusCode, r.body).toBe(200);
     } finally { await restore(S.mms); }
     const s = await stepOf(c.id, '0.1.0.1');
@@ -356,11 +357,11 @@ describe('TL-12 MMS: only released, in-date lots of the material; certificate va
     await cut(S.mms);
     try {
       // Only the new lot typed, with its label: the step still holds API-OK's assay and LOD from MMS.
-      expect((await record(c.id, '0.1.0.1', { lot: 'API-NEW', ...handLabels('lot', 'lot') })).statusCode).toBe(200);
+      expect((await record(c.id, '0.1.0.1', { lot: 'API-NEW', ...handLabels('lot', 'lot') }, 'Another lot')).statusCode).toBe(200);
       const stale = JSON.stringify((await sign('asha', c.id, '0.1.0.1', 'done')).json());
       expect(stale).toMatch(/Assay \(certificate\) is the previous lot's: record it for lot API-NEW/);
       // Typed from the new lot's label (allowed while the lot is typed by hand); the same lot picked again is not a new lot.
-      { const r = await record(c.id, '0.1.0.1', { assay: '98.5', lod: '0.5' }); expect(r.statusCode, r.body).toBe(200); }
+      { const r = await record(c.id, '0.1.0.1', { assay: '98.5', lod: '0.5' }, 'The new lot\'s label'); expect(r.statusCode, r.body).toBe(200); }
       expect((await record(c.id, '0.1.0.1', { lot: 'API-NEW' })).statusCode).toBe(200);
       expect(JSON.stringify((await sign('asha', c.id, '0.1.0.1', 'done')).json())).not.toMatch(/previous lot/);
     } finally { await restore(S.mms); }
@@ -375,7 +376,7 @@ describe('TL-12 MMS: only released, in-date lots of the material; certificate va
     await cut(S.mms);
     try {
       expect((await record(c.id, '0.1.0.1', { lot: 'API-A', ...handLabels('lot', 'lot'), assay: '99.0', lod: '0.4', balance: 'eq-bal', gross: '1.000', tare: '0.850' })).statusCode).toBe(200);
-      expect((await record(c.id, '0.1.0.1', { lot: 'API-B' })).statusCode).toBe(200);
+      expect((await record(c.id, '0.1.0.1', { lot: 'API-B' }, 'Another lot')).statusCode).toBe(200);
       expect(JSON.stringify((await sign('asha', c.id, '0.1.0.1', 'done')).json())).toMatch(/is the previous lot's: record it for lot API-B/);
     } finally { await restore(S.mms); }
   });
@@ -406,7 +407,7 @@ describe('TL-12 MMS: only released, in-date lots of the material; certificate va
     try {
       expect(await problems(record(third.id, '0.1.0.1', { lot: 'API-OK', balance: 'eq-bal', gross: '15.000', tare: '0.850' }))).toEqual([
         'Lot API-OK has 2.85 kg available in MMS (after use in all TrueBatch products): 14.15 kg cannot be taken from it. Take at most 2.85 kg, or another lot.']);
-      expect((await record(third.id, '0.1.0.1', { lot: 'API-OK', balance: 'eq-bal', gross: '3.700', tare: '0.850' })).statusCode).toBe(200);
+      expect((await record(third.id, '0.1.0.1', { lot: 'API-OK', balance: 'eq-bal', gross: '3.700', tare: '0.850' }, 'Weighed again: less left')).statusCode).toBe(200);
     } finally {
       await t.owner.unsafe(`alter table ${S.mms}.lot_v1 drop column if exists stock_after_use`);
     }
