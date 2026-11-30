@@ -141,7 +141,7 @@ describe('T9 Potency-adjusted quantity and C5 same basis', () => {
   it('T9: ivermectin solvent-free: the worked line shows the as-is assay', () => {
     const r = ok(t9PotencyAdjusted({ standard: '1.800 kg', standardIs: 'anhydrous', assay: '98.5 %', basis: 'anhydrous and solvent-free', water: '0.8 %', solvents: '2.4 %' }));
     expect(r.assayAsIs.toFixed(3)).toBe('95.348');
-    expect(r.shown).toBe('assay as is = 98.5 % × (100 − 0.8 % − 2.4 %) ÷ 100 = 95.348 %; 1.800 kg × 100 ÷ 95.348 % = 1.888 kg');
+    expect(r.shown).toBe('assay 98.5 % anhydrous and solvent-free, as is = 98.5 % × (100 − 0.8 % water − 2.4 % solvents) ÷ 100 = 95.348 %; 1.800 kg × 100 ÷ 95.348 % = 1.888 kg');
   });
 
   it.each([

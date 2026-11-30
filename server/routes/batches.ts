@@ -687,7 +687,9 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
       steps: steps.map((s) => {
         const { events, replaced: _, ...current } = s;
         return {
-          ...current, events: events.slice(-LAST_EVENTS), contentHash: stepHash(l.batch.id, s),
+          ...current, // The last events, and every demo skip (end-to-end run 30 Nov 2026: production approval listed 5 skipped waits, QA's
+          // review 6: an early skip had fallen out of the last events).
+          events: [...events.slice(0, -LAST_EVENTS).filter((e) => e.kind === 'demo_wait_skipped'), ...events.slice(-LAST_EVENTS)], contentHash: stepHash(l.batch.id, s),
           // The label questions of what was entered by hand (shared/engine/links.ts).
           handFields: handFields(findBlock(l.doc.stages[s.key.stage]!.steps[s.key.step]!.block)?.fields ?? [], s.source),
           actions: decided ? [] : NAMES.filter((a) => !refusal(a, context(l.doc, s, req.user!, l.events))),

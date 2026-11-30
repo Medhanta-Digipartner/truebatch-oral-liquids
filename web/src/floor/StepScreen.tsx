@@ -12,7 +12,7 @@ import { DemoSkip } from './DemoSkip.js';
 import { ReasonDialog } from './ReasonDialog.js';
 import { CERTIFICATE, fieldLabel, handEntered, LINK_OF } from '../../../shared/engine/links.js';
 import { answersField, inProcessFit, ipcCodes, labRequestId, sameUnit } from '../../../shared/engine/lims.js';
-import { askedFields, cutShort, notYetText } from '../../../shared/engine/batch.js';
+import { askedFields, cutShort, limitedFields, notYetText } from '../../../shared/engine/batch.js';
 import { lineQuantity } from '../../../shared/engine/values.js';
 import { plantText } from '../../../shared/plant-time.js';
 import { dispensingRooms, emptyNote, inLogbook, machineRefusal, roomRefusal } from '../../../shared/engine/picks.js';
@@ -67,7 +67,10 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
   const [md, setMd] = useState<Record<'machine' | 'room', PickItem[]>>({ machine: [], room: [] });
   const last = row.events.at(-1)?.id ?? 0;
   // The block's fields and the label questions of what was entered by hand (a link absent or down).
-  const fields = [...askedFields(doc, block), ...row.handFields];
+  // A value the master gives limits is required to sign (fix-1130): it is not shown "(if it applies)".
+  const shownFields = askedFields(doc, block);
+  const limited = new Set(limitedFields(block, shownFields, st.settings).map((f) => f.name));
+  const fields = [...shownFields.map((f) => (limited.has(f.name) ? { ...f, optional: false } : f)), ...row.handFields];
   const line = Object.values(st.settings).find((v): v is { formula: string } => typeof v === 'object' && 'formula' in v);
   const material = line && materialLines(doc).find((l) => l.key === line.formula)?.materialItemId;
   const lots = useLinked<{ lotNumber: string }>(block.fields.some((f) => f.kind === 'lot') && material ? `/api/mms/lots?material=${encodeURIComponent(material)}` : null, 'lots');
@@ -401,7 +404,8 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
         {['done', 'checked', 'not_applicable'].includes(row.state) && !next && !can('release-hold') && <p className="why">This step is finished.</p>}
         {/* A QA hold: QA releases it before the next step (the engine had the action, with no button: found 18 Nov 2026). */}
         {can('release-hold') && (<>
-          <p className="why">QA hold: look at the sample and the record, then release the hold so the batch can go on.</p>
+          {/* What QA looks at: a sample only on a sample step (end-to-end batch TA260006, TrueBatch API: a drum's hold said "sample"). */}
+          <p className="why">QA hold: look at {block.id === 'qa-sample' ? 'the sample and the record' : 'the recorded values and results'}, then release the hold so the batch can go on.</p>
           <button className="big ok" disabled={busy} onClick={() => setDialog({ kind: 'release-hold' })}>Release the hold</button>
         </>)}
         <span className="spacer" />
@@ -471,20 +475,27 @@ function MmsWeighings({ r, unit, can, busy, refused, onAgain, onTake }: { r: Dis
     <div className="fl-field" aria-label="Weighed in MMS">
       <div className="lbl"><span>Weighed in MMS</span><span className="muted small">the weights are taken from MMS, not typed</span></div>
       {r.rows.length === 0 ? <p className="muted">MMS has no weighing for this line yet: dispense it in MMS (booth and balance), then take it here.</p> : (
-        <table className="recorded-table"><thead><tr><th>Container</th><th>Lot</th><th>Gross</th><th>Tare</th><th>Net</th><th>Balance</th><th>Weighed</th></tr></thead>
-          <tbody>{r.rows.map((x) => {
+        // Five narrow columns and the who/when line under each weighing: nothing is cut at 1440 px (display-1201).
+        <div className="mms-wrap"><table className="recorded-table mms-table"><thead><tr><th>No.</th><th>Lot</th><th>Net</th><th>Gross − tare</th><th>Balance</th></tr></thead>
+          {r.rows.map((x) => {
             const qa = x.entry === 'typed_qa_approved' || x.toleranceResult === 'outside_qa_approved';
+            const cls = counts(x) ? '' : 'muted';
             return (
-              <tr key={x.dispenseId} className={counts(x) ? '' : 'muted'}>
-                <td>{x.containerNo ?? '—'}{x.status !== 'dispensed' ? <small> cancelled</small> : x.beforeUndo ? <small> weighed before the undo: does not count, MMS gives it back</small> : !counts(x) ? <small> refused by QA: does not count</small> : null}
-                  {x.simulated && <small className="chip chip-warn"> simulated balance</small>}</td><td>{x.lotNumber}</td>
-                <td className="v">{x.gross} {x.unit}</td><td className="v">{x.tare} {x.unit}</td><td className="v">{x.net} {x.unit}</td>
-                <td>{x.balanceCode ?? '—'}{x.balanceSerial ? <small className="muted"> S/N {x.balanceSerial}</small> : null}</td>
-                <td>{x.weighedBy ?? '—'}{x.weighedAt ? `, ${plainClock(x.weighedAt)}` : ''}{x.verifiedBy ? <small className="muted"> verified by {x.verifiedBy}</small> : null}
-                  {qa && <small className="muted"> {x.entry === 'typed_qa_approved' ? 'typed' : 'outside tolerance'}, approved by QA{x.qaDecidedBy ? ` (${x.qaDecidedBy})` : ''}{x.exceptionReason ? `: ${x.exceptionReason}` : ''}</small>}</td>
-              </tr>
+              <tbody key={x.dispenseId} className={cls}>
+                <tr className="mms-main">
+                  <td>{x.containerNo ?? '—'}</td><td className="nw">{x.lotNumber}</td>
+                  <td className="v nw">{x.net} {x.unit}</td><td className="nw">{x.gross} − {x.tare} {x.unit}</td>
+                  <td>{x.balanceCode ?? '—'}{x.balanceSerial ? <small className="muted mms-sn">S/N {x.balanceSerial}</small> : null}</td>
+                </tr>
+                <tr className="mms-who"><td colSpan={5}>
+                  <small>Weighed by {x.weighedBy ?? '—'}{x.weighedAt ? `, ${plainClock(x.weighedAt)}` : ''}{x.verifiedBy ? `; verified by ${x.verifiedBy}` : ''}</small>
+                  {x.status !== 'dispensed' ? <small> · cancelled</small> : x.beforeUndo ? <small> · weighed before the undo: does not count, MMS gives it back</small> : !counts(x) ? <small> · refused by QA: does not count</small> : null}
+                  {qa && <small className="muted"> · {x.entry === 'typed_qa_approved' ? 'typed' : 'outside tolerance'}, approved by QA{x.qaDecidedBy ? ` (${x.qaDecidedBy})` : ''}{x.exceptionReason ? `: ${x.exceptionReason}` : ''}</small>}
+                  {x.simulated && <> <small className="chip chip-warn">simulated balance</small></>}
+                </td></tr>
+              </tbody>
             );
-          })}</tbody></table>
+          })}</table></div>
       )}
       {r.net && live.length > 0 && <p><b>Net in MMS: {r.net.value} {unit}</b>{r.lot ? `, lot ${r.lot}` : ''}{live.length > 1 ? ` (${live.length} weighings)` : ''}</p>}
       {r.problems.map((p) => <p key={p} className="notice warn">{p}</p>)}

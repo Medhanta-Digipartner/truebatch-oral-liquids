@@ -174,6 +174,13 @@
 .recorded-table { width: 100%; box-shadow: none; margin: 0; }
 .recorded-table td, .recorded-table th { padding: 10px 12px; }
 .recorded-table td.v { font-weight: 650; font-size: 1.02rem; }
+.mms-wrap { overflow-x: auto; }
+.mms-table td, .mms-table th { padding: 8px 10px; }
+.mms-table td.nw { white-space: nowrap; }
+.mms-table .mms-sn { display: block; }
+.mms-table tr.mms-main td { border-bottom: 0; padding-bottom: 2px; }
+.mms-table tr.mms-who td { padding-top: 0; color: var(--muted); }
+.mms-table tbody.muted td { color: var(--muted); }
 .checklist-plain { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .checklist-plain li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 8px; align-items: start; padding: 8px 10px; border-radius: 8px; background: #fbf8f6; }
 .checklist-plain li.ok i { color: var(--ok); } .checklist-plain li.no i { color: var(--bad); }

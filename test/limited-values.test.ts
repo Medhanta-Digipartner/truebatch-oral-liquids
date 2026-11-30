@@ -3,7 +3,8 @@
 // result field is optional), and the release review still said "Every value was within its limits". A value the
 // master gives limits is now recorded before the step is signed; one left empty by an earlier signature is listed.
 import { describe, expect, it } from 'vitest';
-import { doneProblems, limitedMissing, openSteps, review, type StepEvent } from '../shared/engine/index.js';
+import { findBlock } from '../shared/blocks/index.js';
+import { doneProblems, limitedFields, limitedMissing, openSteps, review, type StepEvent } from '../shared/engine/index.js';
 import { at, ev, small } from './engine-fixture.js';
 
 const SETTINGS = { phLimit: { low: '4.0', high: '4.6', unit: 'pH' }, assayLimit: { low: '98.0', high: '102.0', unit: '%' } };
@@ -33,5 +34,13 @@ describe('a value the master gives limits is recorded before the step is signed 
     expect(r.outOfLimits).toEqual([]);
     // Not signed yet: nothing to list (the step itself says what is missing).
     expect(review(doc, [started, value(BASE)], [], at(30)).notRecorded).toEqual([]);
+  });
+  it('the floor does not call such a value "(if it applies)": it is one of the fields the master gives limits (display 1 Dec 2026)', () => {
+    const st = doc.stages[0]!.steps[0]!;
+    const block = findBlock(st.block)!;
+    const limited = limitedFields(block, block.fields, st.settings);
+    expect(limited.length).toBeGreaterThan(0);
+    // The same values the step asks for before it is signed (all empty here).
+    expect(limited.map((f) => f.label).sort()).toEqual([...limitedMissing(doc, view([started]))].sort());
   });
 });

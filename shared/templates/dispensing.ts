@@ -400,13 +400,14 @@ export function t9PotencyAdjusted(i: T9Input): Outcome<T9Extra> {
       const c =
         i.basis === 'anhydrous' ? corr(i.water, 'water content') : i.basis === 'dried' ? corr(i.lod, 'loss on drying') : corr(i.loi, 'loss on ignition');
       asIs = a.v.times(HUNDRED.minus(c.v)).div(HUNDRED);
-      asIsLine = `assay as is = ${a.text} × (100 − ${c.text}) ÷ 100 = ${fmt(asIs, 3)} %; `;
+      // The certificate's basis leads (end-to-end batch TI260024: "assay as is = 99.6 % × ..." read as an as-is assay).
+      asIsLine = `assay ${a.text} ${i.basis}, as is = ${a.text} × (100 − ${c.text} ${i.basis === 'anhydrous' ? 'water' : i.basis === 'dried' ? 'loss on drying' : 'loss on ignition'}) ÷ 100 = ${fmt(asIs, 3)} %; `;
     } else {
       const w = corr(i.water, 'water content');
       const s = corr(i.solvents, 'residual solvents');
       if (w.v.plus(s.v).gte(HUNDRED)) refuse('Water plus solvents must be less than 100 %');
       asIs = a.v.times(HUNDRED.minus(w.v).minus(s.v)).div(HUNDRED);
-      asIsLine = `assay as is = ${a.text} × (100 − ${w.text} − ${s.text}) ÷ 100 = ${fmt(asIs, 3)} %; `;
+      asIsLine = `assay ${a.text} ${i.basis}, as is = ${a.text} × (100 − ${w.text} water − ${s.text} solvents) ÷ 100 = ${fmt(asIs, 3)} %; `;
     }
     let used = asIs;
     let capNote = '';

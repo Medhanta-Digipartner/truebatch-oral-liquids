@@ -23,7 +23,9 @@ export const unitLabel = (s: string) => (s === '' ? 'no unit' : s);
 export function qtyText(r: Stored | undefined): string {
   if (!r?.ok) return '—';
   const v = new Dec(r.value);
-  return r.unit === 'kg' && !v.isZero() && v.abs().lt('0.01') ? `${v.times(1000).toFixed(3)} g` : `${v.toFixed(3)} ${r.unit}`;
+  if (r.unit === 'kg' && !v.isZero() && v.abs().lt('0.01')) return `${v.times(1000).toFixed(3)} g`;
+  // At least four significant figures (end-to-end run 30 Nov 2026: an adjusted 20.14 g read "0.020 kg").
+  return `${v.toFixed(v.isZero() || v.abs().gte(1) ? 3 : Math.min(6, Math.max(3, 3 - Math.floor(Math.log10(v.abs().toNumber())))))} ${r.unit}`;
 }
 
 /** Whole numbers of five digits or more with Indian thousands separators, as the lists show them ("50,000 tablets");

@@ -128,12 +128,15 @@ export function limitedMissing(doc: MasterDoc, v: Pick<StepView, 'key' | 'values
   const st = doc.stages[v.key.stage]?.steps[v.key.step];
   const block = st && findBlock(st.block);
   if (!st || !block) return [];
-  const fields = askedFields(doc, block);
+  return limitedFields(block, askedFields(doc, block), st.settings).filter((f) => v.values[f.name] === undefined).map((f) => f.label);
+}
+/** The optional fields the master gives limits (checked by a C1 calculation against a limit it sets): required to sign. */
+export function limitedFields(block: Block, fields: Block['fields'], settings: Readonly<Record<string, unknown>>): Block['fields'] {
   const ref = (x: unknown) => (typeof x === 'string' && x.startsWith('$') ? x.slice(1).replace(/\?$/, '') : undefined);
   return block.calcs.flatMap((c) => {
     const f = c.template === 'C1' ? fields.find((x) => x.name === ref(c.args.value)) : undefined;
     const limit = ref(c.args.limit);
-    return f?.optional && limit && st.settings[limit] !== undefined && v.values[f.name] === undefined ? [f.label] : [];
+    return f?.optional && limit && settings[limit] !== undefined ? [f] : [];
   });
 }
 /** The results out of limits: a real limit failure, never a round that is "not yet" (TL-14). */

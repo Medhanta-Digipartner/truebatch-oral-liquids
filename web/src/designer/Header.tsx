@@ -112,6 +112,10 @@ export function NewMaster({ md, masters, copyOf, onCreated, onCancel }: {
     if (start.kind === 'copy' && source) doc = { ...scaleDoc(source, header.batchSize), header, ...(pack ? { pack } : {}) };
     const parsed = masterSchema.safeParse(doc);
     if (!header.productItemId) return setError('Pick the product.');
+    // End-to-end run 30 Nov 2026: a second draft of the same product read as another "Version 1" beside the first. One
+    // draft per product at a time: the author opens that draft (or deletes it) first.
+    const draft = masters.find((m) => m.state === 'draft' && m.header.productItemId === header.productItemId);
+    if (draft) return setError(`${draft.header.productCode} already has a draft master (version ${draft.versionNo}, ${draft.header.batchSize} ${draft.header.batchUnit}): open that draft from the list, or delete it, before starting another.`);
     if (pack && !pack.bulkItemId) return setError('Pick the bulk product.');
     if (!parsed.success) return setError(parsed.error.issues.map((i) => `${i.path.at(-1) === 'batchSize' ? 'Batch size' : i.path.join('.')}: ${i.message}`).join('; '));
     setBusy(true);

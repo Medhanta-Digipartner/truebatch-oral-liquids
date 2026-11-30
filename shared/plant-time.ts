@@ -8,15 +8,12 @@ const STAMP = /\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\
 export const sep = (s: string) => s.replace(/\bSept\b/g, 'Sep');
 
 /**
- * One instant in plant time, the one format of every screen (owner, 17 Nov 2026): "17 Nov, 16:32 IST", with the year
- * only when it is not this year ("17 Nov 2025, 16:32 IST"); to the minute, never seconds. `full`: always with the year,
- * for the printed record ("17 Nov 2026, 16:32 IST").
+ * One instant in plant time, the one format of every screen and of the printed record (owner, 17 Nov 2026; one date
+ * standard in every product, 1 Dec 2026): "17 Nov 2026, 16:32 IST", always with the year, to the minute, never seconds.
+ * `full` and `now` are kept for the callers and change nothing.
  */
-export function plantClock(t: string | Date, full = false, now: Date = new Date()): string {
-  const d = new Date(t);
-  const year = (x: Date) => x.toLocaleString('en-GB', { timeZone: PLANT_TZ, year: 'numeric' });
-  const s = d.toLocaleString('en-GB', { timeZone: PLANT_TZ, day: 'numeric', month: 'short', ...(full || year(d) !== year(now) ? { year: 'numeric' } : {}),
-    hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+export function plantClock(t: string | Date, _full = false, _now: Date = new Date()): string {
+  const s = new Date(t).toLocaleString('en-GB', { timeZone: PLANT_TZ, day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   return `${sep(s)} IST`;
 }
 

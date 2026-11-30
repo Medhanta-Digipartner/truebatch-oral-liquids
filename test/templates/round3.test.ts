@@ -87,7 +87,7 @@ describe('T9 ignited basis (loss on ignition)', () => {
   ])('T9: %s', (_case, standard, assay, loi, want) => {
     const r = ok(t9PotencyAdjusted({ standard, standardIs: 'anhydrous', assay, basis: 'ignited', loi }));
     expect(r.value.toFixed(5)).toBe(want);
-    expect(r.shown).toContain(`(100 − ${loi})`);
+    expect(r.shown).toContain(`(100 − ${loi} loss on ignition)`);
   });
 
   it('T9: the ignited basis needs the loss on ignition', () => {

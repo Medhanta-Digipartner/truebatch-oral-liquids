@@ -68,7 +68,7 @@ export function FormulaTable({ doc, onChange, md, masters, selected, onSelect, p
             <Picker label="Material" first={linked} firstLabel={`Materials of ${doc.header.productCode} in other masters`}
               items={md.materials.map((m) => ({ id: m.itemId, code: m.code, name: m.name, note: m.category ?? undefined, off: !m.active ? 'inactive' : lines.some((l) => l.materialItemId === m.itemId) ? 'in the formula' : undefined }))}
               onPick={(m) => {
-                const line: FormulaLine = { key: newKey(m.code, lines.map((l) => l.key)), materialItemId: m.id, code: m.code, name: m.name, role: 'excipient' };
+                const line: FormulaLine = { key: newKey(m.code, lines.map((l) => l.key)), materialItemId: m.id, code: m.code, name: m.name, role: roleOf(m) };
                 set([...lines, line]); onSelect(lines.length); setAdding(false);
               }} />
             <div className="actions"><button type="button" onClick={() => setAdding(false)}>Close</button></div>
@@ -192,11 +192,20 @@ function AdjustPanel({ doc, line, onChange, problems, onAnswer }: { doc: MasterD
       <fieldset className="checklist">
         <legend>As written in the source (checked, never used)</legend>
         <div className="form-grid">
-          {line.role === 'api' && <label>Label claim per tablet<input aria-label="Label claim per tablet" placeholder="e.g. 20 mg or 10 mEq" value={line.labelClaim ?? ''} onChange={(e) => field('labelClaim', e.target.value)} /></label>}
+          {line.role === 'api' && <label>Label claim per {doc.header.type === 'dry syrup' ? 'g' : 'mL'}<input aria-label="Label claim" placeholder="e.g. 4 mg or 1 mEq" value={line.labelClaim ?? ''} onChange={(e) => field('labelClaim', e.target.value)} /></label>}
           <label>Batch quantity<input aria-label="Batch quantity as written" placeholder="e.g. 120.000 kg" value={line.batchQuantity ?? ''} onChange={(e) => field('batchQuantity', e.target.value)} /></label>
         </div>
       </fieldset>
       {problems.map((p, i) => <div key={i} className={p.level === 'error' ? 'error' : 'notice'}>{p.level === 'error' ? '⛔' : '⚠️'} {p.message}{p.question && <AnswerBox key={p.question.key} p={p} onAnswer={onAnswer} />}</div>)}
     </div>
   );
+}
+
+/**
+ * End-to-end run 30 Nov 2026: a new API line started as "Excipient". The role is read from the material's code in master
+ * data (API-…, SOL-…; water for injection or purified water is a solvent); the author can still change it.
+ */
+function roleOf(m: { code: string; name: string }): FormulaLine['role'] {
+  if (/^API[-_ ]/i.test(m.code)) return 'api';
+  return /^(SOL|WFI)[-_ ]/i.test(m.code) || /water for injection|purified water/i.test(m.name) ? 'solvent' : 'excipient';
 }
