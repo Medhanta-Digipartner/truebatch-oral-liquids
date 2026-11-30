@@ -63,11 +63,13 @@ beforeAll(async () => {
         ('API-EXP', 'material', 'mat-api', 'MAT-001', 'approved', '2020-01-31', null, 'QC-19-001'),
         ('API-RT', 'material', 'mat-api', 'MAT-001', 'approved', '2099-01-31', '2021-06-30', 'QC-20-001'),
         ('API-ASIS', 'material', 'mat-api', 'MAT-001', 'approved', '2099-01-31', null, 'QC-26-102'),
+        ('API-NOLOD', 'material', 'mat-api', 'MAT-001', 'approved', '2099-01-31', null, 'QC-26-109'),
         ('LAC-1', 'material', 'mat-lac', 'MAT-002', 'approved', '2099-01-31', null, 'QC-26-103');
       update ${S.mms}.lot_v1 set stock = 25, unit = 'kg' where lot_number = 'API-OK';
       insert into ${S.mms}.lot_test_v1 (lot_number, report_ref, test, result, value, unit, basis) values
         ('API-OK', 'QC-26-101', 'Assay', '99.1 %', 99.1, '%', 'dried'), ('API-OK', 'QC-26-101', 'LOD', '0.4 %', 0.4, '%', 'as is'),
-        ('API-OK', 'QC-26-101', 'Identity', 'complies', null, null, null), ('API-ASIS', 'QC-26-102', 'Assay', '98.0 %', 98.0, '%', 'as is');`);
+        ('API-OK', 'QC-26-101', 'Identity', 'complies', null, null, null), ('API-ASIS', 'QC-26-102', 'Assay', '98.0 %', 98.0, '%', 'as is'),
+        ('API-NOLOD', 'QC-26-109', 'Assay', '99.0 %', 99.0, '%', 'dried');`);
     provider = connect(TEST_DATABASE_URL, { role: 'truebatch_liquids_app', link: true });
     return links({ deviations: provider, qms: provider, logbook: provider, mms: provider }, { deviations: S.dv, qms: S.qms, logbook: S.lb, mms: S.mms });
   });
@@ -313,7 +315,7 @@ describe('TL-12 MMS: only released, in-date lots of the material; certificate va
   it('the pick list offers the lots of the material MMS has released and in date', async () => {
     const r = (await as('asha', 'GET', '/api/mms/lots?material=mat-api')).json() as { link: string; lots: { lotNumber: string }[] };
     expect(r).toMatchObject({ link: 'ok' });
-    expect(r.lots.map((l) => l.lotNumber)).toEqual(['API-ASIS', 'API-OK']);
+    expect(r.lots.map((l) => l.lotNumber)).toEqual(['API-ASIS', 'API-NOLOD', 'API-OK']);
   });
 
   it('TL-12 MMS down: the lot is typed with its label status and date, refused when expired or not released, and checked', async () => {
@@ -369,6 +371,29 @@ describe('TL-12 MMS: only released, in-date lots of the material; certificate va
     const s = await stepOf(c.id, '0.1.0.1');
     expect(s.source.lot).toEqual({ from: 'hand', link: 'mms', state: 'down' });
     expect(s.values).toMatchObject({ lot: 'API-NEW', assay: { value: '98.5', unit: '%' } });
+  });
+
+  // Loop round 2 (1 Dec 2026, TC260014): MMS dispensed another lot than the one first chosen on the unsigned step.
+  it('TL-12 a new lot without a certificate value the line does not use: accepted, the previous lot\'s value goes with it', async () => {
+    const d = granulation();
+    const w = d.stages[0]!.steps[0]!;
+    d.stages[0]!.steps[0] = { ...w, settings: { ...w.settings, target: { formula: (w.settings.target as { formula: string }).formula } } };
+    const c = await issue(d);
+    await act('asha', c.id, '0.1.0.1', 'start');
+    expect((await record(c.id, '0.1.0.1', { lot: 'API-OK' })).statusCode).toBe(200);
+    expect((await stepOf(c.id, '0.1.0.1')).values).toMatchObject({ lod: { value: '0.4', unit: '%' } });
+    { const r = await record(c.id, '0.1.0.1', { lot: 'API-NOLOD' }); expect(r.statusCode, r.body).toBe(200); }
+    const s = await stepOf(c.id, '0.1.0.1');
+    expect(s.values).toMatchObject({ lot: 'API-NOLOD', assay: { value: '99.0', unit: '%' } });
+    expect(s.values.lod).toBeUndefined();
+    expect(s.source.lod).toBeUndefined();
+  });
+
+  it('TL-12 a new lot without a certificate value the line uses (LOD, dried basis) is refused with a way out before signing', async () => {
+    const c = await issue(granulation());
+    await act('asha', c.id, '0.1.0.1', 'start');
+    expect((await record(c.id, '0.1.0.1', { lot: 'API-OK' })).statusCode).toBe(200);
+    expect(await problems(record(c.id, '0.1.0.1', { lot: 'API-NOLOD' }))).toEqual(['MMS has no loss on drying (certificate) for lot API-NOLOD, and the adjusted quantity of Examplol needs it: use a lot that has it in MMS (a lot already weighed: undo the weighing, with a reason, then weigh the other lot), or raise a deviation.']);
   });
 
   it('TL-12 a second lot typed by hand after a first one: its label date is the first lot\'s until recorded again', async () => {

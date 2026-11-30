@@ -91,7 +91,10 @@ export async function takePicks(app: FastifyInstance, tx: Tx | Sql, l: LoadedBat
     const values: Record<string, Value> = { [lot.name]: p.lotNumber.trim(), ...pulled.values };
     const source: Record<string, Source> = { [lot.name]: { ...pulled.source, shown: `${pickWords(p)}; ${pulled.source.shown}`, ref: p.pickId }, ...pulled.sources };
     const uses: number[] = [];
-    const payload = { values, results: evaluate(l.doc, l.events, v.key, { ...v.values, ...values }, uses), uses, source,
+    // Loop round 2 (1 Dec 2026): a certificate value of the earlier pick's lot the new lot has none of goes with it.
+    const cleared = pulled.cleared ?? [];
+    const kept = Object.fromEntries(Object.entries(v.values).filter(([k]) => !cleared.includes(k)));
+    const payload = { values, ...(cleared.length ? { cleared } : {}), results: evaluate(l.doc, l.events, v.key, { ...kept, ...values }, uses), uses, source,
       mmsPick: { pickId: p.pickId, lot: p.lotNumber.trim(), pickedBy: p.pickedBy, pickedAt: p.pickedAt, reason: p.pickReason, changeReason: p.changeReason } };
     const [e] = await tx<{ id: number }[]>`insert into step_events (batch_id, stage, sub, step, round, kind, payload)
       values (${l.batch.id}, ${v.key.stage}, ${v.key.sub}, ${v.key.step}, ${v.key.round}, 'value', ${tx.json(payload as never)}) returning id::int`;

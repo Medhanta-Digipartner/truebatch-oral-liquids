@@ -76,6 +76,14 @@ export function currentValues(events: readonly StepEvent[]): Current {
       // A value typed again replaces where it came from too.
       if (e.payload.source?.[k]) c.source[k] = e.payload.source[k]; else delete c.source[k];
     }
+    // Loop round 2 (1 Dec 2026): a certificate value of the previous lot goes with the lot change (a correction keeps it as replaced).
+    for (const k of e.payload.cleared ?? []) {
+      const was = c.values[k];
+      if (was === undefined) continue;
+      if (e.kind === 'corrected') c.replaced.push({ field: k, was, now: 'none for this lot', reason: e.payload.reason ?? '', person: e.person, at: e.at });
+      delete c.values[k];
+      delete c.source[k];
+    }
     if (e.payload.results) { c.results = e.payload.results; c.uses = e.payload.uses ?? []; }
   }
   return c;

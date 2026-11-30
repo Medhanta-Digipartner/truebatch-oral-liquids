@@ -13,7 +13,8 @@ import { plantDate } from '../shared/plant-time.js';
 // shared/engine/links.ts). Nothing read is kept but what the record keeps (PL-07).
 
 // taken: typed fields the pull has read itself (the bulk of a part issue), not read again as typed.
-export interface Pulled { source: Source; values: Record<string, Value>; sources: Record<string, Source>; problems: string[]; taken?: string[] }
+// cleared: values of the step that go with the change (a certificate value of the previous lot the new lot has none of).
+export interface Pulled { source: Source; values: Record<string, Value>; sources: Record<string, Source>; problems: string[]; taken?: string[]; cleared?: string[] }
 const hand = (link: Provider, state: 'absent' | 'down'): Pulled => ({ source: { from: 'hand', link, state }, values: {}, sources: {}, problems: [] });
 // A refusal: nothing is stored, so its source is never used.
 const refused = (...problems: string[]): Pulled => ({ source: { from: 'hand', link: 'mms', state: 'absent' }, values: {}, sources: {}, problems });
@@ -59,6 +60,24 @@ export const stateWords = (state: string) => state.replace(/_/g, ' ').replace(/\
 const LOT_WORDS: Record<string, string> = { quarantine: 'in quarantine', quarantined: 'in quarantine', under_test: 'under test', on_hold: 'on hold' };
 const plantDay = (now: Date, tz: string) => now.toLocaleDateString('en-CA', { timeZone: tz });
 
+/**
+ * Loop round 2 (1 Dec 2026, TC260014): the certificate values (CERTIFICATE) a step's line works with: the adjusted
+ * quantity's potency (the assay; the water on an anhydrous basis, the LOD on the dried basis) or content. None when the
+ * step weighs the line as it stands (engine/values.ts lineQuantity).
+ */
+export function factsUsed(doc: MasterDoc, st: Step): Set<string> {
+  const line = lineOf(doc, st);
+  const adjusted = Object.values(st.settings).some((v) => typeof v === 'object' && v !== null && 'formula' in v && v.formula === line?.key && 'adjusted' in v && v.adjusted === true);
+  const a = line && adjusted && 'adjust' in line ? line.adjust : undefined;
+  const out = new Set<string>();
+  if (a?.potency) {
+    out.add('assay');
+    if (a.potency.basis.startsWith('anhydrous')) out.add('water');
+    if (a.potency.basis === 'dried') out.add('lod');
+  } else if (a?.content) out.add('content');
+  return out;
+}
+
 /** TL-12: a lot MMS has, of this step's material, released and in date; its certificate numbers come with it (TL-13). */
 export async function pullLot(app: FastifyInstance, doc: MasterDoc, st: Step, block: Block, lot: string, was: Record<string, Value>, now: Date, tz: string): Promise<Pulled> {
   const r = await app.links.mms.lot(lot);
@@ -73,14 +92,17 @@ export async function pullLot(app: FastifyInstance, doc: MasterDoc, st: Step, bl
   if (l.expiryDate && l.expiryDate < today) problems.push(`Lot ${lot} expired on ${plantDate(l.expiryDate)}.`);
   if (l.retestDate && l.retestDate < today) problems.push(`Lot ${lot} is past its retest date ${plantDate(l.retestDate)}.`);
   const source: Source = { from: 'mms', asOf: l.dataAsOf, shown: `MMS lot ${lot}: ${l.status}, expiry ${l.expiryDate ?? '—'}, retest ${l.retestDate ?? '—'}, QC report ${l.qcReportRef ?? '—'}` };
-  const out: Pulled = { source, values: {}, sources: {}, problems };
+  const out: Pulled = { source, values: {}, sources: {}, problems, cleared: [] };
+  const used = factsUsed(doc, st);
   for (const [name, test] of Object.entries(CERTIFICATE)) {
     const f = block.fields.find((x) => x.name === name);
     if (!f) continue;
     const t = l.tests.find((x) => x.test.toLowerCase() === test);
     if (!t?.value) {
-      // A value of the previous lot must not stay with this one.
-      if (was[name] !== undefined) problems.push(`MMS has no ${f.label.toLowerCase()} for lot ${lot}; the step holds one of another lot: correct the lot back, or raise a deviation.`);
+      // Loop round 2 (1 Dec 2026, TC260014): a value the line's quantity needs refuses the lot, with a way out before
+      // signing; one it does not need is not asked for, and the previous lot's value goes with the lot change.
+      if (used.has(name)) problems.push(`MMS has no ${f.label.toLowerCase()} for lot ${lot}, and the adjusted quantity of ${line?.name ?? 'this material'} needs it: use a lot that has it in MMS (a lot already weighed: undo the weighing, with a reason, then weigh the other lot), or raise a deviation.`);
+      else if (was[name] !== undefined) out.cleared!.push(name);
       continue;
     }
     if (t.unit !== '%') { problems.push(`MMS gives the ${test} of lot ${lot} in ${t.unit ?? 'no unit'}, not in %.`); continue; }
