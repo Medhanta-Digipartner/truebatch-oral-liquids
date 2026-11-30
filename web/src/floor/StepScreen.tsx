@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, ApiError, type Me } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
 import {
-  blockOf, changed, go, headline, plainClock, plainLine, withoutVerdict, plainError, rawOf, sourceWords, stateLabel, stepLink, stepOf, stepTitle, timeLeft, tone, unitOf, useDispense, useLims, useLinked, useLogbookItems, valueText, words,
+  blockOf, changed, go, headline, plainClock, plainLine, withoutVerdict, workedLine, plainError, rawOf, sourceWords, stateLabel, stepLink, stepOf, stepTitle, timeLeft, tone, unitOf, useDispense, useLims, useLinked, useLogbookItems, valueText, words,
   type BatchDetail, type DispenseRead, type Block, type Deviation, type ExceptionRow, type BlockField, type FloorEvent, type History, type PickItem, type Step, type StepRow, type Stored,
 } from '../api-floor.js';
 import { Alerts } from './BatchScreen.js';
@@ -11,7 +11,7 @@ import { FieldInput, type InProcessPicks, type QcPick } from './Fields.js';
 import { DemoSkip } from './DemoSkip.js';
 import { ReasonDialog } from './ReasonDialog.js';
 import { CERTIFICATE, fieldLabel, handEntered, LINK_OF } from '../../../shared/engine/links.js';
-import { answersField, inProcessFit, ipcCodes, labRequestId, sameUnit } from '../../../shared/engine/lims.js';
+import { answersField, inProcessFit, ipcCodes, labAsked, labRequestId, sameUnit } from '../../../shared/engine/lims.js';
 import { askedFields, cutShort, limitedFields, notYetText } from '../../../shared/engine/batch.js';
 import { lineQuantity } from '../../../shared/engine/values.js';
 import { plantText } from '../../../shared/plant-time.js';
@@ -138,7 +138,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
       const fit = inProcessFit(r, f, unitOf(f, st), block.fields, row.values, coating, codes);
       if ('error' in fit) refused.push(fit.error); else offered.push(r);
     }
-    return { request: ipResults.request ?? labRequestId(d.batch.batchNo, row.id), offered, refused };
+    return { request: ipResults.request ?? labRequestId(d.batch.batchNo, row.id), offered, refused, reported: ipResults.results.length > 0 };
   };
   // A staged list's next stage (content uniformity: 20 more) is asked for only once the step's own calculation says the
   // first stage did not pass (or it holds values already).
@@ -265,6 +265,9 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
       );
     }
     if (laterStage(f)) return null;
+    // Loop round 2 (30 Nov 2026, TL260012 "Alcohol content"): an in-process test the lab request does not ask (an optional
+    // test whose limit the master does not set) is not waited for from QLIMS: not shown while nothing is recorded.
+    if (v === undefined && inProcessFor(f) && !labAsked(block, f.name, st.settings)) return null;
     const unit = shownUnit(f);
     const src = row.source[f.name];
     // Pulled through a link: shown, never typed over. Certificate values come only with an MMS lot. A pick from LIMS
@@ -531,7 +534,7 @@ function ResultCard({ label, r, mdUnit, big, stop, terminated }: { label: string
   const shown = (x: string) => plantText(withoutVerdict(stop ? notYetText(x, terminated) : x)).replace(/\bunits\b/g, unitName('units', mdUnit))
     .replace(new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `), '');
   const word = t === 'ok' ? 'Within limits' : t === 'bad' ? (stop ? (terminated ? 'Not reached' : 'Not yet: repeat') : 'Out of limits') : t === 'warn' ? 'Alert' : null;
-  const worked = <>{shown(r.shown)}{r.check && r.check.shown !== r.shown ? <><br />{shown(r.check.shown)}</> : null}</>;
+  const worked = <>{shown(workedLine(r))}{r.check && r.check.shown !== r.shown ? <><br />{shown(r.check.shown)}</> : null}</>;
   const line = plainLine(r);
   return (
     <div className={`result ${cls}${big ? ' big' : ''}`}>

@@ -25,10 +25,13 @@ const issueCalcs = (per: string) => [
 ];
 const ATISSUE = ['line', 'bulk', 'mfgDate', 'quantity', 'readyAt', 'holdHours'];
 
+// Loop round 2 (30 Nov 2026): the holding tank the bulk waits in, pulled with the bulk batch (its batch_fact_v1.holding_tank),
+// never typed: packing publishes its use until the filling stage closes, so the Logbook shows it holding the bulk, then
+// dirty once filled (packing/migrations/0116). A bulk in containers, or a bulk typed while the link is down: none.
 export const liquidBulkIssue: Block = {
   id: 'liquid-bulk-issue', version: 1, name: 'Bulk liquid issued to the filling line', checker: true, packing: true, atIssue: ATISSUE,
   instruction: 'Receive the bulk at the filling line. Check that the holding tank or containers are closed and labelled with this bulk batch number and RELEASED.',
-  fields: issueFields('L'), settings: [], calcs: issueCalcs('$pack.fillTarget'),
+  fields: [...issueFields('L'), { name: 'tank', label: 'Holding tank of the bulk (from its batch record)', kind: 'text', optional: true }], settings: [], calcs: issueCalcs('$pack.fillTarget'),
 };
 export const powderBulkIssue: Block = {
   id: 'powder-bulk-issue', version: 1, name: 'Bulk powder issued to the filling line', checker: true, packing: true, atIssue: ATISSUE,

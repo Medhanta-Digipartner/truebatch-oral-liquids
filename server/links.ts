@@ -204,14 +204,18 @@ export const mmsClient = (l: Link) => ({
 // (bulk_ready_at, bulk_hold_hours, TL-17): when the bulk was ready and its hold. Read through to_jsonb, so a view from
 // before a column was appended reads as null (the value is then typed).
 export interface BulkRead { batchNo: string; productCode: string | null; status: string; released: boolean; mfgDate: string | null; dataAsOf: string | null;
-  goodQuantity: string | null; goodUnit: string | null; readyAt: string | null; holdHours: string | null }
+  goodQuantity: string | null; goodUnit: string | null; readyAt: string | null; holdHours: string | null;
+  // Loop round 2 (30 Nov 2026): the holding tank the bulk waits in (holding_tank, db/migrations/0035); null from an older view.
+  holdingTank?: string | null }
 type BulkRow = { batch_number: string; product_code: string | null; status: string; released: boolean; mfg_date: string | null; data_as_of: string | null;
-  good_quantity: string | null; good_unit: string | null; ready_at: string | null; hold_hours: string | null };
+  good_quantity: string | null; good_unit: string | null; ready_at: string | null; hold_hours: string | null; holding_tank?: string | null };
 const bulkOf = (r: BulkRow): BulkRead => ({ batchNo: r.batch_number, productCode: r.product_code, status: r.status, released: r.released, mfgDate: r.mfg_date, dataAsOf: r.data_as_of,
-  goodQuantity: r.good_quantity, goodUnit: r.good_unit, readyAt: r.ready_at ? new Date(r.ready_at).toISOString().slice(0, 19) + 'Z' : null, holdHours: r.hold_hours });
+  goodQuantity: r.good_quantity, goodUnit: r.good_unit, readyAt: r.ready_at ? new Date(r.ready_at).toISOString().slice(0, 19) + 'Z' : null, holdHours: r.hold_hours,
+  holdingTank: r.holding_tank ?? null });
 const BULK_COLS = `batch_number, product_code, status, released, manufactured_on::text as mfg_date, data_as_of::text,
   nullif(to_jsonb(f) ->> 'good_quantity', '') as good_quantity, nullif(to_jsonb(f) ->> 'good_unit', '') as good_unit,
-  nullif(to_jsonb(f) ->> 'bulk_ready_at', '') as ready_at, nullif(to_jsonb(f) ->> 'bulk_hold_hours', '') as hold_hours`;
+  nullif(to_jsonb(f) ->> 'bulk_ready_at', '') as ready_at, nullif(to_jsonb(f) ->> 'bulk_hold_hours', '') as hold_hours,
+  nullif(to_jsonb(f) ->> 'holding_tank', '') as holding_tank`;
 export const truebatchClient = (l: Link) => ({
   batch: (batchNo: string) => l.read(async (q, v) => {
     const [r] = await q<BulkRow[]>`select ${q.unsafe(BULK_COLS)} from ${v('batch_fact_v1')} f where batch_number = ${batchNo} limit 1`;

@@ -80,6 +80,14 @@ describe('C2 Count of readings', () => {
   it('C2: refuses a count that is not whole', () => {
     expect(refused(c2Count({ readings: '20.5', required: '20' }))).toMatch(/whole numbers/);
   });
+
+  it('C2: loop round 2 (TLP260008 "Bottles checked: 0"): at least 1 when no count is asked; refuseShort refuses a count short of it', () => {
+    expect(ok(c2Count({ readings: '3', mode: 'at least', noun: 'bottles checked' })).shown).toBe('3 bottles checked; at least 1 required: right number');
+    expect(refused(c2Count({ readings: '0', mode: 'at least', noun: 'bottles checked', refuseShort: true }))).toBe('0 bottles checked: at least 1 required');
+    expect(refused(c2Count({ readings: { value: '8', unit: 'units' }, required: '10', mode: 'at least', noun: 'bottles checked', refuseShort: true }))).toBe('8 bottles checked: at least 10 required');
+    expect(ok(c2Count({ readings: { value: '12', unit: 'units' }, required: '10', mode: 'at least', refuseShort: true })).check?.pass).toBe(true);
+    expect(refused(c2Count({ readings: '3' }))).toMatch(/required count is missing/);
+  });
 });
 
 describe('C3 All individual values', () => {

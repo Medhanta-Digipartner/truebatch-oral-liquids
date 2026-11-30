@@ -321,6 +321,10 @@ export const powderFillSachet: Block = {
 
 // Capping (Inj. seal-check version 2): the capping machine; per round the caps checked, defects, and where the master
 // asks the removal torque, the induction seal and the child-resistant closure.
+// Loop round 2 (30 Nov 2026, TLP260008/9): the closure is the packing master's (pack.closure), never picked here: the
+// field stays only for records made before (shared/engine/batch.ts askedFields leaves it out); a child-resistant closure
+// makes its check required, another closure does not ask it. At least one bottle is checked each round, or the master's
+// sample size when it sets one (C2).
 export const capCheck: Block = {
   id: 'cap-check', version: 1, name: 'Cap and check the closures', checker: false, packing: true, periodic: { maxMinutes: 1440, alongside: true }, stop: 'done',
   instruction: 'At each round check the closures of the bottles shown; record defects and, where the master asks, the removal torque, the induction seal and the child-resistant closure.',
@@ -330,7 +334,9 @@ export const capCheck: Block = {
     num('checked', 'Bottles checked', 'units'), num('defects', 'Defective closures', 'units'), yes('seated', 'Caps seated and tight'), num('torque', 'Removal torque', 'N·cm', true),
     yes('inductionSeal', 'Induction seal present', true), yes('crc', 'Child-resistant closure engages', true), going('capping', 'Capping'),
   ],
-  settings: [limit('defectLimit', 'Defective closures allowed per round', false), limit('torqueLimit', 'Removal torque limits')],
-  calcs: [within('defectCheck', 'Defective closures', 'defects', 'defectLimit'), within('torqueCheck', 'Removal torque', 'torque?', 'torqueLimit?'),
+  settings: [limit('defectLimit', 'Defective closures allowed per round', false), limit('torqueLimit', 'Removal torque limits'),
+    { name: 'sample', label: 'Bottles to check per round', kind: 'number', optional: true }],
+  calcs: [{ name: 'checkedCheck', label: 'Bottles checked', template: 'C2', args: { readings: '$checked', required: '$sample?', mode: 'at least', noun: 'bottles checked', refuseShort: true } },
+    within('defectCheck', 'Defective closures', 'defects', 'defectLimit'), within('torqueCheck', 'Removal torque', 'torque?', 'torqueLimit?'),
     observe('closureCheck', 'Closures as they should be', ['seated', 'inductionSeal?', 'crc?']), finished('capping', 'Capping')],
 };

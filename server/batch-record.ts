@@ -4,10 +4,11 @@
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces.js';
 import { findBlock, type Block } from '../shared/blocks/index.js';
 import { materialLines, type Step } from '../shared/master/schema.js';
-import { batchText, packText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, headline, limitOf, withoutVerdict, statusWords, CERTIFICATE, handWhy, perPackText, trainingOf, trainingText, trainingTyped, skillText, bulkCheckedText, bulkNotCheckedText, bulkOpenText, qcReportText, roomLines, ROOM_CLEARANCE, type BulkDeviations, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
+import { batchText, packText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, headline, limitOf, withoutVerdict, workedLine, statusWords, CERTIFICATE, handWhy, perPackText, trainingOf, trainingText, trainingTyped, skillText, bulkCheckedText, bulkNotCheckedText, bulkOpenText, qcReportText, roomLines, ROOM_CLEARANCE, type BulkDeviations, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
 import type { LoadedBatch } from './routes/batches.js';
 import { pageFrame, plant, runs } from './pdf.js';
 import { plantText } from '../shared/plant-time.js';
+import { Dec, roundedText } from '../shared/templates/index.js';
 
 // A signature of the batch; `step` is the step instance of a step signature.
 export interface Signature { objectType: string; objectId: number; printedName: string; meaning: string; signedAt: Date; step: string | null }
@@ -42,6 +43,9 @@ export function valueText(v: Value | undefined, stockUnit?: string): string {
   return plantText(v, true);
 }
 /** The value at the end of a worked line ("… = 10.152 kg"). */
+// Loop round 2 (30 Nov 2026, TL260012 "0.020 kg" next to "target 0.02000 kg"): a line's batch quantity rounded as its
+// weighing target is (3 decimals of kg, at least 4 significant figures when small: series.ts roundedText).
+const batchQuantityText = (q: Stored) => (q.ok && q.unit === 'kg' ? roundedText(new Dec(q.value), q.unit, 3) : endOf(q));
 const endOf = (r: Stored) => (r.ok ? (typeof r.toWeigh === 'string' ? `${r.toWeigh} ${r.unit}` : /=\s*([^=;]+)$/.exec(r.shown)?.[1]?.trim() ?? `${r.value} ${r.unit}`) : '');
 // A formula line's role and place in words, never their keys (owner, 17 Nov 2026).
 const ROLE: Record<string, string> = { api: 'API', excipient: 'Excipient', solvent: 'Vehicle or solvent' };
@@ -125,7 +129,7 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
   if (!doc.pack) content.push(table([150, 90, 55, 80, '*'], ['Material', 'Role', `mg per ${doc.header.type === 'dry syrup' ? 'g' : 'mL'}`, 'Batch quantity', 'Lots and dispensed quantities'], doc.formula.map((l) => {
     const q = lineQuantity(doc, [], { stage: 0, sub: 1, step: 0, round: 1 }, l, false, {});
     const weighed = steps.filter((v) => Object.values(stepOf(v).settings).some((s) => typeof s === 'object' && 'formula' in s && s.formula === l.key && (findBlock(stepOf(v).block)?.gmp === 'weighing' || stepOf(v).block.id === 'device-assembly')));
-    return [small(`${l.code} · ${l.name}`), small(`${ROLE[l.role] ?? l.role}${l.place ? ` · ${PLACE[l.place] ?? l.place}` : ''}`), small(l.mg ?? 'q.s.'), small(endOf(q)),
+    return [small(`${l.code} · ${l.name}`), small(`${ROLE[l.role] ?? l.role}${l.place ? ` · ${PLACE[l.place] ?? l.place}` : ''}`), small(l.mg ?? 'q.s.'), small(batchQuantityText(q)),
       small(weighed.map((v) => {
         const net = v.results.net;
         if (!net) return `${notYet('weighed')} · ${stepName(v)}`;
@@ -282,7 +286,7 @@ function resultLines(block: Block, st: Step, v: StepView, who: (id: number | nul
     // verdict line under them says once.
     const h = headline(r) && counted(headline(r)!);
     const limit = limitOf(r) && counted(limitOf(r)!);
-    const shown = withoutVerdict(text(r.shown));
+    const shown = withoutVerdict(text(workedLine(r)));
     const lead = h ? `${label(name)}: ${h}${limit ? ` (limit ${limit})` : ''}` : shown.toLowerCase().startsWith(label(name).toLowerCase()) ? shown : `${label(name)}: ${shown}`;
     return [
       small(lead, h ? { bold: true } : {}),

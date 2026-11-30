@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { findBlock } from '../shared/blocks/index.js';
 import { blocking, masterChecks } from '../shared/master/checks.js';
 import { masterSchema, type MasterDoc } from '../shared/master/schema.js';
-import { batchRefusal, batchView, doneProblems, evaluate, openSteps, stepLabel, stepTitle, type BatchEvent, type StepEvent } from '../shared/engine/index.js';
+import { askedFields, batchRefusal, batchView, doneProblems, evaluate, openSteps, stepLabel, stepTitle, type BatchEvent, type StepEvent } from '../shared/engine/index.js';
 import { c8PrintedData, c9SerialCodes, expiryMonth, gs1, printedMonth, t27Expiry } from '../shared/templates/index.js';
 import { at, ev, small } from './engine-fixture.js';
 import { code, GTIN, packing } from './packing-fixture.js';
@@ -392,5 +392,17 @@ describe('the serialisation check (the customer system numbers, checked never ge
     const all = [...events, ev('started', rec.key, { min: 4 }), ev('value', rec.key, { min: 5, payload: { values: { printedOk: { value: '9800', unit: 'units' }, rejected: { value: '120', unit: 'units' }, destroyed: { value: '80', unit: 'units' }, unused: { value: '499', unit: 'units' } }, results: { reconciliation: r('499') } as never } })];
     const v = openSteps(d, all, at(10)).steps.find((x) => x.id === rec.key)!;
     expect(doneProblems(d, v, at(10))).toEqual(['Out of limits: Serial numbers accounted for. Add a deviation note first.']);
+  });
+});
+
+describe('cap check against the packing master (loop round 2, TLP260008)', () => {
+  it('TL-P10 the closure is the master\'s, never picked; a child-resistant cap asks its check (required), another closure does not', () => {
+    const block = findBlock({ id: 'cap-check', version: 1 })!;
+    const cr = packing();
+    const names = (d: MasterDoc) => askedFields(d, block).map((f) => `${f.name}${f.optional ? '?' : ''}`);
+    expect(names(cr)).toEqual(['capper', 'checked', 'defects', 'seated', 'torque?', 'inductionSeal?', 'crc', 'capping']);
+    expect(names(packing({ closure: 'plain screw cap' }))).toEqual(['capper', 'checked', 'defects', 'seated', 'torque?', 'inductionSeal?', 'capping']);
+    const st = cr.stages.flatMap((x) => x.steps).find((x) => x.block.id === 'cap-check')!;
+    expect(stepTitle(cr, st)).toBe('Cap and check the closures: child-resistant cap (PM-202)');
   });
 });
