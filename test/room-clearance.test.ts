@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pdfJson } from './helpers.js';
 import { call, freshApp, handLabels, login, proofFor, seedUser, type TestApp } from './helpers.js';
 import { ev, small, T0 } from './engine-fixture.js';
 import { anotherClearance, openSteps, roomLines, roomNotCleared, roomOfValue, stepLabel, type StepEvent } from '../shared/engine/index.js';
@@ -138,7 +139,7 @@ describe('one line clearance per room, through the API', () => {
     // Only the next round may start, and not twice at once.
     expect((await act('asha', id, '0.1.0.5', 'start')).statusCode).toBe(409);
     expect((await detail(id)).rooms).toEqual([{ stage: 0, sub: 1, where: 'Granulation', cleared: ['GRN-01: cleared, not checked yet', 'GRN-02: cleared and checked', 'room not recorded: line clearance not finished'], notCleared: [] }]);
-    const pdf = JSON.stringify(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, id))!), 'VIEWER').content);
+    const pdf = pdfJson(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, id))!), 'VIEWER').content);
     expect(pdf).toContain('Line clearance per room: GRN-01: cleared, not checked yet · GRN-02: cleared and checked');
     expect(pdf).toContain('1.1 Line clearance · room GRN-02');
   });

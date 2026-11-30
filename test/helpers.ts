@@ -149,3 +149,10 @@ export function handLabels(field: string, kind: 'machine' | 'room' | 'lot'): Rec
   const names = { machine: ['clean', 'calibrated', 'inService', 'qualified'], room: ['clean', 'inService', 'qualified'], lot: ['released'] }[kind];
   return { ...Object.fromEntries(names.map((n) => [`${field}.${n}`, 'yes'])), ...(kind === 'lot' ? { [`${field}.expiry`]: '2099-12-31' } : {}) };
 }
+
+/**
+ * A PDF document definition as JSON text, its text runs as one text again: pdf.ts runs() gives every plant date and time
+ * its own unbreakable run (noWrap, round 2, 1 Dec 2026), which the tests read as part of the sentence it stands in.
+ */
+export const pdfJson = (def: unknown) => JSON.stringify(def).replace(/,"noWrap":true\}/g, '}')
+  .replace(/(?<=\{"text":"(?:[^"\\]|\\.)*)"\},\{"text":"(?=(?:[^"\\]|\\.)*"\})/g, '');

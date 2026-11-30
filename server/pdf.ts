@@ -23,8 +23,26 @@ const fontkit = createRequire(import.meta.url)('@foliojs-fork/fontkit') as { ope
 const mainGlyphs = fontkit.openSync(font('NotoSans-Regular.ttf'));
 const mathGlyphs = fontkit.openSync(font('NotoSansMath-Regular.ttf'));
 
-/** Splits text into runs per font; unknown characters become [U+XXXX]. */
-export function runs(text: string): { text: string; font?: string }[] {
+// A plant date or time as the record writes it: "1 Dec 2026, 01:13 IST", "30 Sep 2029", "22:48 IST".
+const STAMP = /\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4}(?:, \d{2}:\d{2}(?: IST)?)?\b|\b\d{2}:\d{2} IST\b/g;
+
+/**
+ * Splits text into runs per font; unknown characters become [U+XXXX]. Every plant date and time is one run that is never
+ * broken across lines (round 2, 1 Dec 2026: "1 Dec 2026, 01:13" never ends a line with "IST" or the time on the next),
+ * wherever it stands: who and when, a weighing's "at …", "Cleaned on …", the footer.
+ */
+export function runs(text: string): { text: string; font?: string; noWrap?: boolean }[] {
+  const out: { text: string; font?: string; noWrap?: boolean }[] = [];
+  let at = 0;
+  for (const m of text.matchAll(STAMP)) {
+    out.push(...fontRuns(text.slice(at, m.index)), ...fontRuns(m[0]).map((r) => ({ ...r, noWrap: true })));
+    at = m.index + m[0].length;
+  }
+  out.push(...fontRuns(text.slice(at)));
+  return out.length ? out : [{ text: '' }];
+}
+
+function fontRuns(text: string): { text: string; font?: string }[] {
   const out: { text: string; font?: string }[] = [];
   for (const ch of text) {
     const cp = ch.codePointAt(0)!;
@@ -54,7 +72,7 @@ export function pageFrame(title: string, by: string, content: Content[], now = n
     header: { columns: [{ svg: MARK_SVG, width: 20 }, { text: [...(demo ? [DEMO] : []), ...runs(title)], margin: [0, 5, 0, 0] }], columnGap: 6, margin: [28, 14, 28, 0], fontSize: 9, bold: true },
     footer: (page, pages) => ({
       text: [...(demo ? [{ ...DEMO, text: 'DEMO installation, not a GMP record · ' }] : []),
-        `Generated ${plant(now)} by ${by} · ${demo ? 'copy' : 'true copy'} of the electronic record · page ${page} of ${pages}`],
+        ...runs(`Generated ${plant(now)} by ${by} · ${demo ? 'copy' : 'true copy'} of the electronic record · page ${page} of ${pages}`)],
       margin: [28, 10, 28, 0],
       fontSize: 7,
     }),

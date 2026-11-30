@@ -18,10 +18,11 @@ import { blocking, masterChecks } from '../../shared/master/checks.js';
 import type { MasterDoc } from '../../shared/master/schema.js';
 import { Dec } from '../../shared/templates/index.js';
 import {
-  ACTIONS, BATCH_ACTIONS, NOTE_ACTIONS, NOTE_EVENTS, CERTIFICATE, DEVIATION_DONE, LINK_OF, bulkRefusal, MATERIAL_USE, batchRefusal, filedKey, inLotUnit, issuedLots, bulkLeft, returnProblems, returnsOf, usedQuantity, usesOfLot, takenFromMms, stepLabel, stepPlace, stepTitle, handFields, isHand, batchView, doneProblems, limitedMissing, evaluate, lateItems, openSteps, parseKey, readValue, refusal, review, timers,
+  ACTIONS, BATCH_ACTIONS, NOTE_ACTIONS, NOTE_EVENTS, CERTIFICATE, DEVIATION_DONE, LINK_OF, bulkRefusal, MATERIAL_USE, batchRefusal, filedKey, inLotUnit, issuedLots, bulkLeft, lotPickOrder, returnProblems, returnsOf, usedQuantity, usesOfLot, takenFromMms, stepLabel, stepPlace, stepTitle, handFields, isHand, batchView, doneProblems, limitedMissing, evaluate, lateItems, openSteps, parseKey, readValue, refusal, review, timers,
   trainingCheck, trainingTyped, undoRefusal, outOfLimitsChange, fieldLabel, coaText, resultText, inProcessText, isPick, keyId, labRequestId, labAsked, labTests, ipcCodes, currentValues, endsTheRounds, requestRound, type Training,
   anotherClearance, clearsRoom, roomLines, roomNotCleared, roomOfValue,
   type Action, type BatchAction, type BatchEvent, type BulkChecked, type BulkDeviation, type BulkIssue, type BulkDeviations, type DeviationStatus, type LinkState, type Source, type StageView, type Stored, type StepEvent, type StepKey, type StepView, type Timer, type Value,
+  lineQuantity,
 } from '../../shared/engine/index.js';
 
 // Plant time zone: the batch number's year is the plant's year.
@@ -536,28 +537,58 @@ async function stockProblem(app: FastifyInstance, tx: Tx, l: LoadedBatch, v: Ste
   const unit = r.value.unit;
   const want = inLotUnit(q, unit);
   if (!want) return null;
-  let used = new Dec(0);
-  let mine = new Dec(0);   // this step's own earlier quantity (once signed done, in MMS's stock_after_use too)
-  const ids = await tx<{ id: number }[]>`select distinct batch_id::int as id from step_events
-    where kind in ('value', 'corrected') and lower(payload->'values'->>'lot') = lower(${lot})`;
-  for (const { id } of ids) {
-    const b = id === l.batch.id ? l : (await loadBatch(tx, id))!;
-    for (const u of usesOfLot(b.doc, openSteps(b.doc, b.events, b.now).steps, lot, returnsOf(b.batchEvents))) {
-      if (takenFromMms(u.step.source)) continue; // already off the lot in MMS (taken from MMS dispensing)
-      const n = inLotUnit(u.quantity, unit) ?? 0;
-      if (id === l.batch.id && u.step.id === v.id) mine = mine.plus(n);
-      else used = used.plus(n);
-    }
-  }
-  const stock = new Dec(r.value.stock);
-  const own = Dec.max(stock.minus(used), 0);
-  const all = r.value.stockAfterUse ? Dec.max(new Dec(r.value.stockAfterUse).plus(mine), 0) : null;
-  const available = all && all.lte(own) ? all : own;
+  const had = (await lotsLeft(tx, [{ ...r.value, lotNumber: lot }], { batch: l, step: v.id })).get(lot.toLowerCase());
+  if (!had) return null;
+  const { left: available, stock, used, all } = had;
   if (want.lte(available)) return null;
   const why = available === all ? 'after use in all TrueBatch products'
     : `${stock} ${unit} in stock less ${used} ${unit} already used in ${app.product.name}`;
   return `Lot ${lot} has ${available} ${unit} available in MMS (${why}): `
     + `${want} ${unit} cannot be taken from it. ${available.gt(0) ? `Take at most ${available} ${unit}, or another lot.` : 'Take another lot.'}`;
+}
+
+/** The quantity a weighing step weighs: its target as worked out, else its formula line's batch quantity before any adjustment. */
+function stepNeed(doc: MasterDoc, v: StepView): { value: string; unit: string } | undefined {
+  const t = v.results.target;
+  if (t?.ok) return { value: t.value, unit: t.unit };
+  const set = doc.stages[v.key.stage]?.steps[v.key.step]?.settings.target;
+  const line = typeof set === 'object' && set !== null && 'formula' in set ? doc.formula.find((l) => l.key === set.formula) : undefined;
+  const q = line ? lineQuantity(doc, [], v.key, line, false, {}) : undefined;
+  return q?.ok ? { value: q.value, unit: q.unit } : undefined;
+}
+
+/**
+ * What is left of MMS lots for this product, by lot number in lower case (stockProblem; the pick list, round 2, 1 Dec
+ * 2026): MMS's stock less what this product's batches used of each lot (a terminated batch's returns given back; weights
+ * taken from MMS dispensing are already off the lot in MMS), and no more than MMS's stock after the use by every TrueBatch
+ * product when MMS gives it. `here`: a step's own use is not counted twice. A lot without stock or unit in MMS: absent.
+ */
+async function lotsLeft(q: Sql | Tx, lots: readonly { lotNumber: string; stock?: string | null; unit?: string | null; stockAfterUse?: string | null }[],
+  here?: { batch: LoadedBatch; step: string }): Promise<Map<string, { left: Dec; stock: Dec; used: Dec; all: Dec | null }>> {
+  const want = new Map(lots.filter((x) => x.stock && x.unit).map((x) => [x.lotNumber.toLowerCase(), { lot: x, used: new Dec(0), mine: new Dec(0) }]));
+  const out = new Map<string, { left: Dec; stock: Dec; used: Dec; all: Dec | null }>();
+  if (!want.size) return out;
+  const ids = await q<{ id: number }[]>`select distinct batch_id::int as id from step_events
+    where kind in ('value', 'corrected') and lower(payload->'values'->>'lot') = any(${[...want.keys()]})`;
+  for (const { id } of ids) {
+    const b = id === here?.batch.batch.id ? here.batch : (await loadBatch(q, id))!;
+    const steps = openSteps(b.doc, b.events, b.now).steps;
+    for (const w of want.values()) {
+      for (const u of usesOfLot(b.doc, steps, w.lot.lotNumber, returnsOf(b.batchEvents))) {
+        if (takenFromMms(u.step.source)) continue;
+        const n = inLotUnit(u.quantity, w.lot.unit!) ?? 0;
+        if (id === here?.batch.batch.id && u.step.id === here.step) w.mine = w.mine.plus(n);
+        else w.used = w.used.plus(n);
+      }
+    }
+  }
+  for (const [k, w] of want) {
+    const stock = new Dec(w.lot.stock!);
+    const own = Dec.max(stock.minus(w.used), 0);
+    const all = w.lot.stockAfterUse ? Dec.max(new Dec(w.lot.stockAfterUse).plus(w.mine), 0) : null;
+    out.set(k, { left: all && all.lte(own) ? all : own, stock, used: w.used, all });
+  }
+  return out;
 }
 
 /**
@@ -794,10 +825,25 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     return { link: r.state, skills: r.state === 'ok' ? r.value : [] };
   });
 
-  // The lots of a material MMS has released and in date today, for the lot's pick list.
-  app.get<{ Querystring: { material?: string } }>('/api/mms/lots', anyUser, async (req) => {
+  // The lots of a material MMS has released and in date today, for the lot's pick list. Round 2 (1 Dec 2026): what this
+  // product used of each lot is taken off (lotsLeft); a lot with nothing left is not offered, and with `batch` and `step`
+  // the lots that cannot cover the step's need (its target, or the quantity typed) come last.
+  app.get<{ Querystring: { material?: string; batch?: string; step?: string } }>('/api/mms/lots', anyUser, async (req) => {
     const r = await app.links.mms.usable(String(req.query.material ?? ''), new Date().toLocaleDateString('en-CA', { timeZone: PLANT_TZ }));
-    return { link: r.state, lots: r.state === 'ok' ? r.value : [] };
+    if (r.state !== 'ok') return { link: r.state, lots: [] };
+    const id = req.query.batch ? parseId(req.query.batch) : null;
+    const key = req.query.step ? parseKey(req.query.step) : null;
+    const b = id === null || key === null ? null : await loadBatch(sql, id);
+    const v = b && key ? openSteps(b.doc, b.events, b.now).steps.find((x) => x.id === keyId(key)) : undefined;
+    const issued = v?.values.issued;
+    const need = b && v ? stepNeed(b.doc, v) ?? (typeof issued === 'object' && !Array.isArray(issued) && 'value' in issued && issued.unit ? { value: issued.value, unit: issued.unit } : undefined) : undefined;
+    const left = await lotsLeft(sql, r.value, b && v ? { batch: b, step: v.id } : undefined);
+    const lots = r.value.map(({ stock, unit, stockAfterUse, ...lot }) => {
+      const l = left.get(lot.lotNumber.toLowerCase());
+      const n = need && unit ? inLotUnit(need, unit) : null;
+      return { ...lot, left: l ? l.left.toString() : null, unit: l ? unit ?? null : null, need: l && n ? n.toString() : null };
+    });
+    return { link: 'ok', lots: lotPickOrder(lots).map(({ need: _, ...x }) => x) };
   });
 
   // LIMS (readers round 2): the approved CoAs of this batch (QC approval), or of a lot typed by hand at a step (`key`,

@@ -3,7 +3,7 @@ import { connect, type Sql } from '../server/db.js';
 import { links } from '../server/links.js';
 import { PACKING } from '../packing/product.js';
 import { PACKING_APP_ROLE } from '../packing/migrate.js';
-import { bulkIssueProblem, bulkLeft, inLotUnit, issuedLots, materialUses, returnProblems, unitName, type StepView } from '../shared/engine/index.js';
+import { bulkIssueProblem, bulkLeft, inLotUnit, issuedLots, lotPickOrder, materialUses, returnProblems, unitName, type StepView } from '../shared/engine/index.js';
 import { call, freshApp, handLabels, login, proofFor, seedUser, TEST_DATABASE_URL, type TestApp } from './helpers.js';
 import { pack, packing } from './packing-fixture.js';
 
@@ -165,9 +165,29 @@ describe('a packing material lot is not issued beyond what MMS shows available',
       // MMS gives no figure (a link of MMS down, or not read lately): this product's own use only, as before.
       await after('CTN-1', null);
       expect((await correct({ lot: 'CTN-1', issued: '600' })).statusCode).toBe(200);
+
+      // Round 2 (1 Dec 2026): the lot pick list takes off what this product used. CTN-1: 1000 in stock, 400 + 600 used
+      // (signed done): nothing left, not offered. CTN-OLD: MMS gives no stock, offered. A small lot that cannot cover the step's
+      // 600 comes last; MMS's stock after use counts too (CTN-2 used up by another product: not offered).
+      await t.owner.unsafe(`insert into ${MMS}.lot_v1 (lot_number, kind, material_master_id, material_code, status, expiry_date, qc_report_ref, stock, unit)
+        values ('CTN-0', 'material', 'pm-ctn', 'PM-103', 'approved', '2099-01-31', 'QC-26-204', 10, 'nos')`);
+      await after('CTN-2', null);
+      type Lots = { link: string; lots: { lotNumber: string; left: string | null; unit: string | null }[] };
+      const pick = async (q = '') => ((await as('op1', 'GET', `/api/mms/lots?material=pm-ctn${q}`)).json() as Lots).lots;
+      expect((await pick()).map((l) => [l.lotNumber, l.left, l.unit])).toEqual([['CTN-0', '10', 'nos'], ['CTN-2', '1980', 'nos'], ['CTN-OLD', null, null]]);
+      // For the third batch's step its own 600 of CTN-1 is not counted against it: 600 left, it covers the step.
+      expect((await pick(`&batch=${third}&step=${CARTON}`)).map((l) => [l.lotNumber, l.left])).toEqual([['CTN-1', '600'], ['CTN-2', '1980'], ['CTN-OLD', null], ['CTN-0', '10']]);
+      await after('CTN-2', 0);
+      expect((await pick(`&batch=${third}&step=${CARTON}`)).map((l) => l.lotNumber)).toEqual(['CTN-1', 'CTN-OLD', 'CTN-0']);
     } finally {
       await t.owner.unsafe(`alter table ${MMS}.lot_v1 drop column if exists stock_after_use`);
     }
+  });
+
+  it('round 2 (1 Dec 2026): the pick list leaves out lots with nothing left and puts those that cannot cover the need last, else in MMS\'s order', () => {
+    const lot = (lotNumber: string, left: string | null, need: string | null) => ({ lotNumber, left, need });
+    expect(lotPickOrder([lot('A', '0', '5'), lot('B', '2', '5'), lot('C', null, '5'), lot('D', '5', '5'), lot('E', '-1', null), lot('F', '1', null)]).map((x) => x.lotNumber))
+      .toEqual(['C', 'D', 'F', 'B']);
   });
 
   it('a quantity is counted in the lot\'s unit as MMS counts it: the same kind by a power of ten, never across kinds', () => {

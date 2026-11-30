@@ -187,11 +187,13 @@ export const mmsClient = (l: Link) => ({
       throw e;
     }
   }),
-  // The lots of a material that may be used today, for the pick list.
-  usable: (materialId: string, today: string) => l.read(async (q, v) => (await q<LotRow[]>`
-    select ${q.unsafe(LOT_COLS)} from ${v('lot_v1')} where kind = 'material' and material_master_id::text = ${materialId} and status = any(${LOT_USABLE})
+  // The lots of a material that may be used today, for the pick list, with MMS's stock, unit and stock after the use by
+  // every TrueBatch product (null from a view without them): the route takes off this product's own use (lotsLeft).
+  usable: (materialId: string, today: string) => l.read(async (q, v) => (await q<(LotRow & { stock: string | null; unit: string | null; stock_after_use: string | null })[]>`
+    select ${q.unsafe(LOT_COLS)}, to_jsonb(l) ->> 'stock' as stock, to_jsonb(l) ->> 'unit' as unit, to_jsonb(l) ->> 'stock_after_use' as stock_after_use
+    from ${v('lot_v1')} l where kind = 'material' and material_master_id::text = ${materialId} and status = any(${LOT_USABLE})
       and (expiry_date is null or expiry_date >= ${today}::date) and (retest_date is null or retest_date >= ${today}::date)
-    order by expiry_date nulls last, lot_number limit 100`).map((r) => lotOf(r))),
+    order by expiry_date nulls last, lot_number limit 100`).map((r) => ({ ...lotOf(r), stock: r.stock, unit: r.unit, stockAfterUse: r.stock_after_use }))),
 });
 
 // ---- TrueBatch Oral Liquids: report.batch_fact_v1 and deviation_note_v1 (published), read by TrueBatch Oral Liquids Packing for its bulk batch. The

@@ -187,6 +187,17 @@ const UNIT: Record<string, [kind: string, power: number]> = {
   ml: ['volume', 0], l: ['volume', 3],
   ...Object.fromEntries(COUNT.map((c) => [c, ['count', 0] as [string, number]])),
 };
+/**
+ * The lot pick list (round 2, 1 Dec 2026): each lot with what is left of it for this product (null: MMS gives no stock,
+ * nothing to compare) and the step's need in the lot's unit (null: not known). A lot with nothing left is left out; lots
+ * that cannot cover the need come after those that can; otherwise MMS's order (first expiry first) is kept.
+ */
+export function lotPickOrder<T extends { left: string | null; need: string | null }>(lots: readonly T[]): T[] {
+  const kept = lots.filter((x) => x.left === null || new Dec(x.left).gt(0));
+  const covers = (x: T) => x.left === null || x.need === null || new Dec(x.left).gte(x.need);
+  return [...kept.filter(covers), ...kept.filter((x) => !covers(x))];
+}
+
 /** A quantity in the lot's unit, or null when its unit is not of the lot unit's kind. */
 export function inLotUnit(q: Q, lotUnit: string): Dec | null {
   const from = UNIT[q.unit.trim().toLowerCase()];

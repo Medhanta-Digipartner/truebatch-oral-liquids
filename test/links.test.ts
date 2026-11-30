@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { pdfJson } from './helpers.js';
 import { connect, type Sql } from '../server/db.js';
 import { links, namesProduct, type Links } from '../server/links.js';
 import { findBlock } from '../shared/blocks/index.js';
@@ -880,7 +881,7 @@ describe('the deviation number flows back to the batch record (owner, 17 Nov 202
   it('the batch record PDF shows the number and status on the step where the note was written, and in its deviation notes', async () => {
     const l = (await loadBatch(t.sql, b.id))!;
     const note = l.events.find((e) => e.kind === 'note' && !e.payload.reference)!;
-    const pdf = JSON.stringify(batchRecordDoc({ ...await recordInput(t.sql, l), deviationsRead: new Map([[filedKey(note.id), { status: 'capa', closedAt: null, number: 'DEV-26-0123' }]]) }, 'QA'));
+    const pdf = pdfJson(batchRecordDoc({ ...await recordInput(t.sql, l), deviationsRead: new Map([[filedKey(note.id), { status: 'capa', closedAt: null, number: 'DEV-26-0123' }]]) }, 'QA'));
     expect(pdf).toContain('deviation DEV-26-0123 (filed in DIVE from this note) · waiting for its CAPA (DIVE): Torn label on the drum');
     expect(pdf).toContain('deviation DEV-PAPER-9 (typed by hand) · open: Second label torn');
     expect(pdf).toContain('"DEV-26-0123 (filed in DIVE from this note)"');

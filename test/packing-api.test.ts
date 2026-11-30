@@ -2,6 +2,7 @@ import { plantDate } from '../shared/plant-time.js';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { pdfJson } from './helpers.js';
 import { connect, type Sql } from '../server/db.js';
 import { links } from '../server/links.js';
 import { batchRecordDoc } from '../server/batch-record.js';
@@ -216,7 +217,7 @@ describe('a packing batch from a released bulk batch', () => {
     const b = await get(id, 'qa1');
     expect(b.batch.actions).toEqual(['terminate']);
     // In production the packing record says what is still to come.
-    const live = JSON.stringify(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, id))!), 'QA1'));
+    const live = pdfJson(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, id))!), 'QA1'));
     for (const text of ['not reconciled yet', '"not started"']) expect(live).toContain(text);
     // The window asks, per lot issued, what went back to stores unused: up to what was issued, in the published unit.
     // The bulk issued comes first: what went back of it can be issued to another packing batch (bulkLeft).
@@ -238,7 +239,7 @@ describe('a packing batch from a released bulk batch', () => {
     expect(used).toEqual([{ lot_number: 'BTL-9', quantity: '4000', unit: 'nos' }, { lot_number: 'CAP-9', quantity: '4900', unit: 'nos' }]);
     const l = (await loadBatch(t.sql, id))!;
     expect(['BTL-9', 'CAP-9'].map((lot) => usesOfLot(l.doc, openSteps(l.doc, l.events, l.now).steps, lot, returnsOf(l.batchEvents))[0]!.quantity.value)).toEqual(['4000', '4900']);
-    const record = JSON.stringify(batchRecordDoc(await recordInput(t.sql, l, t.app.master), 'QA1'));
+    const record = pdfJson(batchRecordDoc(await recordInput(t.sql, l, t.app.master), 'QA1'));
     expect(record).toMatch(/Terminated by QA1 at [^"]* IST: Filling line 2 down for repair · Back to stores unused: lot TL260004 \(bulk PRD-001 · Examplol 120 mg\/5 mL syrup\) 120 L, lot BTL-9 \(PM-201 · Amber PET bottle 60 mL\) 1000 nos, lot CAP-9 \([^)]*\) 0 nos; the rest counts as used/);
     // The packing materials it stopped before issuing say so in plain words, not "Lot —: —".
     for (const text of ['Lot BTL-9: 5000 nos · 1.2 Issue Amber PET bottle 60 mL (PM-201)', 'not issued · 1.4 Issue Measuring cup 10 mL (PM-203)', 'not issued · 1.7 Issue Leaflet (PM-206)']) expect(record).toContain(text);
@@ -362,7 +363,7 @@ describe('a packing batch from a released bulk batch', () => {
       'Deviation DEV-2026-0047 of the bulk batch TL260001 (Manufacturing › Dissolve) is still open in DIVE (under investigation): it is closed there first',
       'Deviation DEV-2026-0048 of the bulk batch TL260001 is still open in DIVE (waiting for its CAPA): it is closed there first'] });
     // The PDF lists them too.
-    const open = JSON.stringify(batchRecordDoc({ ...await recordInput(t.sql, (await loadBatch(t.sql, id))!), bulk: await bulkDeviations(t.app, (await loadBatch(t.sql, id))!) }, 'QA'));
+    const open = pdfJson(batchRecordDoc({ ...await recordInput(t.sql, (await loadBatch(t.sql, id))!), bulk: await bulkDeviations(t.app, (await loadBatch(t.sql, id))!) }, 'QA'));
     for (const text of ['Open deviations of the bulk batch TL260001', 'Deviation DEV-2026-0047 of the bulk batch TL260001', 'Label mix-up found at packing']) expect(open).toContain(text);
     await t.owner.unsafe(`update ${TB}.deviation_v1 set status = 'closed', closed_at = now() where number in ('DEV-2026-0045', 'DEV-2026-0047', 'DEV-2026-0048')`);
     expect(await review()).toEqual({ bulk: 'TL260001', state: 'ok', open: [] });
@@ -381,7 +382,7 @@ describe('a packing batch from a released bulk batch', () => {
     expect((await get(id, 'qa1')).batch.status).toBe('released');
 
     // TL-22 for packing: the packing record PDF, with the pack, the bulk and the packing materials.
-    const pdf = JSON.stringify(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, id))!, t.app.master), 'QA'));
+    const pdf = pdfJson(batchRecordDoc(await recordInput(t.sql, (await loadBatch(t.sql, id))!, t.app.master), 'QA'));
     for (const text of ['Packing record TLP', 'TrueBatch Oral Liquids Packing', 'batch TL260001 · 615 L issued · line FL-01', 'expiry 10/2028', 'QC report QC-26-0101', 'Packing materials',
       'bottle, child-resistant cap, measuring cup; fill 60 mL + 1.5 mL excess, 48 packs per shipper', 'Lot LABEL-1: 10200 nos', '9900 nos used',
       'Bulk deviations not checked (TrueBatch Oral Liquids link down): bulk batch TL260001; QA confirmed by hand (typed): Checked in DIVE: none open for TL260001']) expect(pdf).toContain(text);

@@ -73,7 +73,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
   const fields = [...shownFields.map((f) => (limited.has(f.name) ? { ...f, optional: false } : f)), ...row.handFields];
   const line = Object.values(st.settings).find((v): v is { formula: string } => typeof v === 'object' && 'formula' in v);
   const material = line && materialLines(doc).find((l) => l.key === line.formula)?.materialItemId;
-  const lots = useLinked<{ lotNumber: string }>(block.fields.some((f) => f.kind === 'lot') && material ? `/api/mms/lots?material=${encodeURIComponent(material)}` : null, 'lots');
+  const lots = useLinked<{ lotNumber: string }>(block.fields.some((f) => f.kind === 'lot') && material ? `/api/mms/lots?material=${encodeURIComponent(material)}&batch=${d.batch.id}&step=${encodeURIComponent(row.id)}` : null, 'lots');
   // The material's unit in master data, as MMS and the refusals name it: a count is shown as master data names it (nos).
   // The step's values wait for it, so a count never reads "units" first and "nos" a moment later.
   const [mdOf, setMdUnit] = useState<{ of: string; unit: string | null } | null>(null);

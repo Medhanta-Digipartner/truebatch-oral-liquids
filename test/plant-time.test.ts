@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { plantClock, plantDate, plantText } from '../shared/plant-time.js';
 import { valueText } from '../server/batch-record.js';
-import { plant } from '../server/pdf.js';
+import { pageFrame, plant, runs } from '../server/pdf.js';
 import { plantTime } from '../web/src/api.js';
 import { plainClock } from '../web/src/api-floor.js';
 
@@ -18,8 +18,20 @@ describe('plant time', () => {
     expect(valueText('2026-11-15')).toBe('15 Nov 2026');
     // A lot or batch code that holds a date-like part is left as it is.
     expect(plantText('Lot A-2026-11-15, LOT2026-11-15X, expiry month 2028-10')).toBe('Lot A-2026-11-15, LOT2026-11-15X, expiry month 2028-10');
-    // In the printed record the time and IST are kept on one line (a no-break space).
-    expect(valueText('2026-11-15 17:38:16.254+00')).toBe('15 Nov 2026, 23:08\u00a0IST');
+    expect(valueText('2026-11-15 17:38:16.254+00')).toBe('15 Nov 2026, 23:08 IST');
+  });
+
+  it('round 2 (1 Dec 2026): in the PDF every plant date and time is one run never broken across lines, wherever it stands', () => {
+    const whole = (t: string) => runs(t).filter((r) => r.noWrap).map((r) => r.text);
+    expect(whole(`Cleaned on (date and time on the label): ${valueText('2026-11-30 17:58:00+00')}`)).toEqual(['30 Nov 2026, 23:28 IST']);
+    expect(whole('Signed as done: Ramesh Yadav, 1 Dec 2026, 01:13 IST · signed "Performed"')).toEqual(['1 Dec 2026, 01:13 IST']);
+    expect(whole('Lot A26-0049 picked in MMS by Manoj Gupta at 30 Nov 2026, 22:48 IST (MMS lot: approved, expiry 30 Sep 2029)')).toEqual(['30 Nov 2026, 22:48 IST', '30 Sep 2029']);
+    expect(whole('Start of mixing 23:31 IST; 100 Dec 2026 is no date')).toEqual(['23:31 IST']);
+    // The text itself is unchanged, and the footer's "Generated …" too.
+    const t = 'Checked: Sunita Devi, 1 Dec 2026, 01:13 IST · x';
+    expect(runs(t).map((r) => r.text).join('')).toBe(t);
+    const footer = pageFrame('T', 'VIEWER', [], new Date('2026-11-30T19:43:00Z')).footer as (p: number, n: number) => { text: { text: string; noWrap?: boolean }[] };
+    expect(footer(1, 2).text.filter((r) => r.noWrap).map((r) => r.text)).toEqual(['1 Dec 2026, 01:13 IST']);
   });
 
   it('a date: 31 Oct 2029', () => {
