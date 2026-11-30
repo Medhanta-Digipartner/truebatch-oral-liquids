@@ -7,12 +7,18 @@ import type { Action, EventKind, Payload, State, StepKey } from '../../shared/en
 import type { Stored, Value } from '../../shared/engine/values.js';
 import { unitName, type Returned } from '../../shared/engine/stock.js';
 import { handWhy, PROVIDER_NAME, type Source } from '../../shared/engine/links.js';
+import { ROOM_CLEARANCE, type RoomLine } from '../../shared/engine/rooms.js';
 import { stepTitle as sharedStepTitle, TERMINATED_STATE } from '../../shared/engine/batch.js';
 import { plantClock, plantText } from '../../shared/plant-time.js';
 import { statusWords } from '../../shared/engine/release.js';
 import { product } from './product.js';
 
-export type { Block, BlockField, MasterDoc, Step, Action, State, StepKey, Stored, Value, Source };
+export type { Block, BlockField, MasterDoc, Step, Action, State, StepKey, Stored, Value, Source, RoomLine };
+/** Owner 30 Nov 2026: the room a line clearance round cleared (once recorded), shown with the step. */
+export function clearedRoom(doc: MasterDoc, s: Pick<StepRow, 'key' | 'values'>): string | undefined {
+  const room = doc.stages[s.key.stage]?.steps[s.key.step]?.block.id === ROOM_CLEARANCE ? s.values.room : undefined;
+  return room && typeof room === 'object' && !Array.isArray(room) && 'code' in room ? String(room.code) : undefined;
+}
 
 export interface FloorEvent extends StepKey { id: number; kind: EventKind; payload: Payload; person: number | null; personName: string | null; at: string }
 export interface StepRow {
@@ -21,6 +27,8 @@ export interface StepRow {
   contentHash: string; actions: Action[]; problems: string[];
   // Where values came from (a link, or by hand) and the label questions of what was entered by hand.
   source: Record<string, Source>; handFields: BlockField[];
+  // Owner 30 Nov 2026: the last line clearance of a stage worked in several rooms: the next room's clearance (its step id).
+  anotherRoom?: string;
 }
 export interface TimerRow { id: string; kind: 'hold' | 'periodic' | 'minimum' | 'duration'; key: StepKey; label: string; from: string; at: string; state: 'running' | 'due soon' | 'due' | 'late'; skipped?: { person: number | null; at: string } }
 export interface StageRow { index: number; key: string; name: string; open: boolean; blocked?: string; closed: boolean }
@@ -35,6 +43,8 @@ export interface BatchDetail {
     issued: Returned[] };
   master: { id: number; versionNo: number; doc: MasterDoc };
   stages: StageRow[]; timers: TimerRow[]; steps: StepRow[];
+  // Each stage's rooms: one line clearance per room, and any room used without its own (shared/engine/rooms.ts).
+  rooms: RoomLine[];
 }
 export interface History { events: FloorEvent[]; replaced: { field: string; was: Value; now: Value; reason: string; person: number | null; at: string; outOfLimits?: string[] }[] }
 export interface WorkBadge { kind: 'check' | 'resign' | 'hold' | 'due' | 'late' | 'approve'; step?: string; stage: string; title: string; at?: string; timer?: string }

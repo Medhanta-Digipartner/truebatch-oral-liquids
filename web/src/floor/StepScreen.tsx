@@ -380,7 +380,12 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
 
       <div className="action-bar">
         {row.state === 'waiting' && !d.batch.terminated && <p className="why">{row.blocked ?? 'This step opens when the step before it is finished.'}</p>}
-        {can('start') && <button className="big primary" disabled={busy} onClick={() => void run(() => post('start'))}>{row.key.round > 1 ? `Start round ${row.key.round}` : 'Start'}</button>}
+        {can('start') && <button className="big primary" disabled={busy} onClick={() => void run(() => post('start'))}>{row.key.round > 1 && st.flow.kind === 'repeat-until' ? `Start round ${row.key.round}` : 'Start'}</button>}
+        {/* Owner 30 Nov 2026: a stage worked in several rooms clears each room before it is used. */}
+        {row.anotherRoom && (<>
+          <p className="why">This stage may be worked in more than one room. Clear each room before a machine in it is used.</p>
+          <button className="big" disabled={busy} onClick={() => void run(async () => { await post('start', {}, row.anotherRoom); go(stepLink(d.batch.id, row.anotherRoom!)); })}>Clear another room</button>
+        </>)}
         {can('done') && (<>
           <p className="why">{row.problems.length ? row.problems.map(words).join(' ') : repeatUntil && stopFailed ? `${block.calcs.find((c) => c.name === stop)?.label} has not passed: sign this round, then repeat.` : row.needsResign ? 'Check the values and results, then sign again.' : 'Sign when every value is recorded.'}</p>
           <button className="big primary" disabled={busy || row.problems.length > 0} onClick={() => setDialog({ kind: repeatUntil && stopFailed ? 'repeat' : 'done' })}>

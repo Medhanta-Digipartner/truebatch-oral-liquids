@@ -139,6 +139,9 @@ export function ReleaseScreen({ me, id }: { me: Me; id: number }) {
         <h3>Stage yields</h3>
         <ul className="rv-list">{yields.map((s) => <li key={s.id} className={tone(s.results.yield) === 'bad' ? 'bad' : 'ok'}><b>{headline(s.results.yield!)}</b> {name(s.id)}
           <small>{tone(s.results.yield) === 'bad' ? 'out of limits' : 'within limits'}</small></li>)}</ul>
+        {/* Owner 30 Nov 2026: each room of a stage has its own line clearance. */}
+        <h3>Line clearance per room</h3>
+        <ul className="rv-list">{d.rooms.map((x) => <li key={`${x.stage}.${x.sub}`} className={x.notCleared.length ? 'bad' : 'ok'}><b>{x.where}</b> {[...x.cleared, ...x.notCleared].join(' · ')}</li>)}</ul>
         <Group title="Corrections" empty="No value was corrected.">{r.corrections.map((c, i) => (
           <li key={i}><b>{name(c.step)} · {fieldLabel(c.step, c.field)}</b>
             <span><s>{valueText(c.was)}</s> → {valueText(c.now)}{c.outOfLimits?.length ? ' · corrected out-of-limit reading' : ''}</span><small>Reason: {c.reason} · {c.personName}, {plainClock(c.at)}</small></li>))}</Group>

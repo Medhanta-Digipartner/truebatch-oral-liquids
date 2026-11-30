@@ -19,6 +19,7 @@ import { Dec } from '../../shared/templates/index.js';
 import {
   ACTIONS, BATCH_ACTIONS, NOTE_ACTIONS, NOTE_EVENTS, CERTIFICATE, DEVIATION_DONE, LINK_OF, bulkRefusal, MATERIAL_USE, batchRefusal, filedKey, inLotUnit, issuedLots, bulkLeft, returnProblems, returnsOf, usedQuantity, usesOfLot, takenFromMms, stepLabel, stepPlace, stepTitle, handFields, isHand, batchView, doneProblems, limitedMissing, evaluate, lateItems, openSteps, parseKey, readValue, refusal, review, timers,
   trainingCheck, trainingTyped, undoRefusal, outOfLimitsChange, fieldLabel, coaText, resultText, inProcessText, isPick, keyId, labRequestId, labTests, ipcCodes, currentValues, endsTheRounds, requestRound, type Training,
+  anotherClearance, clearsRoom, roomLines, roomNotCleared, roomOfValue,
   type Action, type BatchAction, type BatchEvent, type BulkChecked, type BulkDeviation, type BulkIssue, type BulkDeviations, type DeviationStatus, type LinkState, type Source, type StageView, type Stored, type StepEvent, type StepKey, type StepView, type Timer, type Value,
 } from '../../shared/engine/index.js';
 
@@ -268,6 +269,10 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
       // The area of the room it stands in, so a later stage that runs in that area keeps it in use by the batch (equipment_use_v1).
       const room = 'room' in item ? item.room : item.code;
       const area = 'area' in item ? item.area : rooms.find((r) => r.code === room)?.area ?? null;
+      // Owner 30 Nov 2026: each room of a stage has its own line clearance, done and checked, before it is used.
+      const inRoom = roomOfValue(doc, f, { room, area });
+      const unclear = inRoom ? roomNotCleared(doc, openSteps(doc, events, now).steps, key, inRoom) : null;
+      if (unclear) { problems.push(unclear); continue; }
       out[name] = { itemId: item.itemId, code: item.code, name: item.name, version: item.version, type, room, area };
       pulled = await pullItem(app, block, f, item, batchNo, doc.header.productCode);
     } else {
@@ -390,6 +395,20 @@ const BATCH_BODIES: Record<BatchAction, z.ZodTypeAny> = {
 };
 // GET /api/batches/:id shows the last few events of each step; the full history is per step.
 const LAST_EVENTS = 5;
+/**
+ * Owner 30 Nov 2026: whether a stage may be worked in more than one room (master data's active rooms of its areas or
+ * codes): only then is another room's line clearance offered. Master data not answering: offered (the room picked is
+ * still checked against the stage).
+ */
+async function manyRooms(app: FastifyInstance, doc: MasterDoc, stage: number): Promise<boolean> {
+  const s = doc.stages[stage]!;
+  if (!s.roomTypes.length) return true;
+  try {
+    return (await app.master.rooms()).filter((r) => r.active !== false && !roomRefusal(s, r)).length > 1;
+  } catch {
+    return true;
+  }
+}
 const NAMES = Object.keys(ACTIONS) as Action[];
 const BATCH_NAMES = Object.keys(BATCH_ACTIONS) as BatchAction[];
 const flowOf = (doc: MasterDoc, k: StepKey) => doc.stages[k.stage]!.steps[k.step]!.flow.kind;
@@ -649,6 +668,13 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     const { stages, steps } = openSteps(l.doc, l.events, l.now);
     const dv = await deviationsRead(app, l);
     const bv = view(l, dv.read);
+    // Owner 30 Nov 2026: the last line clearance of a stage worked in several rooms offers the next room's clearance.
+    const another = new Map<string, string>();
+    for (const s of steps) {
+      if (!clearsRoom(l.doc, s.key) || steps.some((x) => x.key.stage === s.key.stage && x.key.sub === s.key.sub && x.key.step === s.key.step && x.key.round > s.key.round)) continue;
+      const next = anotherClearance(l.doc, steps, stages, s.key.stage, s.key.sub);
+      if ('key' in next && await manyRooms(app, l.doc, s.key.stage)) another.set(s.id, keyId(next.key));
+    }
     // A released or rejected batch takes no more step actions and runs no more timers (a terminated one included).
     const decided = bv.status === 'released' || bv.status === 'rejected';
     return {
@@ -666,8 +692,11 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
           handFields: handFields(findBlock(l.doc.stages[s.key.stage]!.steps[s.key.step]!.block)?.fields ?? [], s.source),
           actions: decided ? [] : NAMES.filter((a) => !refusal(a, context(l.doc, s, req.user!, l.events))),
           problems: s.state === 'in_progress' ? doneProblems(l.doc, s, l.now) : [],
+          ...(!decided && another.has(s.id) ? { anotherRoom: another.get(s.id) } : {}),
         };
       }),
+      // Each stage's rooms: one line clearance per room, and any room used without its own (production approval, QA).
+      rooms: roomLines(l.doc, steps),
     };
   });
 
@@ -904,7 +933,16 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
           const l = await loadBatch(tx, id);
           if (!l) throw new StepError(404, 'not_found');
           const before = openSteps(l.doc, l.events, l.now);
-          const v = before.steps.find((s) => s.id === req.params.key);
+          let v = before.steps.find((s) => s.id === req.params.key);
+          // Owner 30 Nov 2026: the next round of a stage's line clearance clears another room (shared/engine/rooms.ts).
+          if (!v && action === 'start' && clearsRoom(l.doc, key) && key.round > 1) {
+            const next = anotherClearance(l.doc, before.steps, before.stages, key.stage, key.sub);
+            if ('why' in next) throw new StepError(409, 'wrong_state', [next.why]);
+            if (next.key.round !== key.round) throw new StepError(404, 'no_such_step');
+            if (!await manyRooms(app, l.doc, key.stage)) throw new StepError(409, 'wrong_state', [`${l.doc.stages[key.stage]!.name} is worked in one room only: its line clearance is done once.`]);
+            const st = l.doc.stages[key.stage]!;
+            v = { key, id: keyId(key), stageKey: st.key, stepKey: st.steps[key.step]!.key, state: 'open', needsResign: false, events: [], ...currentValues([]), inputChanged: [] };
+          }
           if (!v) throw new StepError(404, 'no_such_step');
           // Once production has approved the record it is closed to changes; notes stay possible until QA decides.
           const decided = l.batchEvents.find((e) => e.kind === 'released' || e.kind === 'rejected');
@@ -958,6 +996,8 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
           if (action === 'note') payload.where = stepLabel(l.doc, key);
           // Where the step is, in words, for the uses other products read (equipment_use_v1, material_use_v1: step_name).
           if (action === 'start') payload.where = stepPlace(l.doc, key);
+          // Owner 30 Nov 2026: a line clearance started from this version holds its stage to one clearance per room.
+          if (action === 'start' && clearsRoom(l.doc, key)) payload.eachRoom = true;
           // Round 42: a step with in-process QC fields opens its lab request as it starts (report.lab_request_v1).
           if (action === 'start') { const lab = labRequestOf(l.doc, key); if (lab) payload.labRequest = lab; }
           // Round 43: the round that ends the step's rounds (a step without rounds: when signed) closes the requests of the

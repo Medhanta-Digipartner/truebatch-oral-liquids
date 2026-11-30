@@ -3,7 +3,7 @@ import { api, type Me } from '../api.js';
 import { SignDialog } from '../components/SignDialog.js';
 import { product } from '../product.js';
 import {
-  batchLink, changed, go, headline, pdfLink, plainClock, plainError, stateLabel, STATUS_CHIP, statusText, stepLink, stepOf, stepTitle, timeLeft, tone, useBlocks, words, useServerNow,
+  batchLink, changed, clearedRoom, go, headline, pdfLink, plainClock, plainError, stateLabel, STATUS_CHIP, statusText, stepLink, stepOf, stepTitle, timeLeft, tone, useBlocks, words, useServerNow,
   type BatchDetail, type Block, type StepRow,
 } from '../api-floor.js';
 import { StepScreen } from './StepScreen.js';
@@ -109,10 +109,12 @@ function Overview({ me, d, blocks, now, reload }: { me: Me; d: BatchDetail; bloc
           {steps.map((s) => {
             const st = stepOf(doc, s.key);
             const rounds = st.flow.kind === 'repeat-until';
+            // Owner 30 Nov 2026: a line clearance per room of the stage, each with its room.
+            const room = clearedRoom(doc, s);
             return (
               <button key={s.id} className={`step-row st-${s.state}`} onClick={() => go(stepLink(d.batch.id, s.id))}>
                 <span className="n">{s.key.step + 1}</span>
-                <span>{title(s)}{(rounds || stage.kind === 'sub-batch') && <small>{stage.kind === 'sub-batch' ? `Sub-batch ${s.key.sub}` : ''}{rounds ? ` Round ${s.key.round}` : ''}</small>}
+                <span>{title(s)}{(rounds || stage.kind === 'sub-batch' || room) && <small>{stage.kind === 'sub-batch' ? `Sub-batch ${s.key.sub}` : ''}{rounds ? ` Round ${s.key.round}` : ''}{room ? ` Room ${room}` : ''}</small>}
                   {s.blocked && !d.batch.terminated && <small>{s.blocked}</small>}
                   {d.batch.deviations.filter((x) => x.step === s.id).map((x) => <small key={x.note} className={x.open ? 'dev-open' : undefined}>Deviation {deviationText(x)}</small>)}</span>
                 <span className={`chip ${s.needsResign ? 'chip-warn' : stateLabel(s.state, d.batch.terminated)[1]}`}>{s.needsResign ? 'Sign again' : stateLabel(s.state, d.batch.terminated)[0]}</span>
@@ -217,6 +219,8 @@ function Approval({ d, blocks, reload }: { d: BatchDetail; blocks: Block[]; relo
         <h3>Completeness</h3>
         <ul className="checklist-plain">
           {d.stages.map((s) => <li key={s.key} className={s.closed ? 'ok' : 'no'}><i>{s.closed ? '✓' : '✕'}</i><span>Stage {s.name} {s.closed ? 'closed' : 'not closed'}{stageYield(s.index)}</span></li>)}
+          {/* Owner 30 Nov 2026: each room of a stage has its own line clearance. */}
+          {d.rooms.map((r) => <li key={`${r.stage}.${r.sub}`} className={r.notCleared.length ? 'no' : 'ok'}><i>{r.notCleared.length ? '!' : '✓'}</i><span>Line clearance, {r.where}: {[...r.cleared, ...r.notCleared].join(' · ')}</span></li>)}
           <li className={d.batch.late.length ? 'no' : 'ok'}><i>{d.batch.late.length ? '✕' : '✓'}</i><span>{d.batch.late.length ? 'A timer ran over without a deviation note' : 'Every timer that ran over has a deviation note'}</span></li>
           {skips.length > 0 && <li className="no"><i>!</i><span>DEMO: {skips.length} wait{skips.length === 1 ? '' : 's'} skipped (QA sees them in the review)
             {skips.map(({ s, e }) => <small key={e.id} className="muted" style={{ display: 'block' }}>{doc.stages[s.key.stage]!.name} › {stepTitle(doc, blocks, stepOf(doc, s.key))}: {String(e.payload.label ?? '')}, by {e.personName}, {plainClock(e.at)}</small>)}</span></li>}

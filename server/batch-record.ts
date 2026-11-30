@@ -4,7 +4,7 @@
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces.js';
 import { findBlock, type Block } from '../shared/blocks/index.js';
 import { materialLines, type Step } from '../shared/master/schema.js';
-import { batchText, packText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, headline, limitOf, withoutVerdict, statusWords, CERTIFICATE, handWhy, perPackText, trainingOf, trainingText, trainingTyped, skillText, bulkCheckedText, bulkNotCheckedText, bulkOpenText, qcReportText, type BulkDeviations, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
+import { batchText, packText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, headline, limitOf, withoutVerdict, statusWords, CERTIFICATE, handWhy, perPackText, trainingOf, trainingText, trainingTyped, skillText, bulkCheckedText, bulkNotCheckedText, bulkOpenText, qcReportText, roomLines, ROOM_CLEARANCE, type BulkDeviations, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
 import type { LoadedBatch } from './routes/batches.js';
 import { pageFrame, plant, runs } from './pdf.js';
 import { plantText } from '../shared/plant-time.js';
@@ -70,9 +70,13 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
   const stepName = (v: StepView) => {
     const s = doc.stages[v.key.stage]!;
     const st = stepOf(v);
-    return `${v.key.stage + 1}.${v.key.step + 1} ${stepTitle(doc, st)}${s.kind === 'sub-batch' ? ` · sub-batch ${v.key.sub}` : ''}${st.flow.kind === 'repeat-until' ? ` · round ${v.key.round}` : ''}`;
+    // Owner 30 Nov 2026: a line clearance per room of the stage: each says its room.
+    const r = st.block.id === ROOM_CLEARANCE ? v.values.room : undefined;
+    const room = r !== undefined ? ` · room ${isItem(r) ? r.code : valueText(r)}` : '';
+    return `${v.key.stage + 1}.${v.key.step + 1} ${stepTitle(doc, st)}${s.kind === 'sub-batch' ? ` · sub-batch ${v.key.sub}` : ''}${st.flow.kind === 'repeat-until' ? ` · round ${v.key.round}` : ''}${room}`;
   };
   const byId = new Map(steps.map((v) => [v.id, v]));
+  const rooms = roomLines(doc, steps);
   const stepLabel = (id: string) => { const v = byId.get(id); return v ? `${doc.stages[v.key.stage]!.name} · ${stepName(v)}` : id; };
 
   const record = doc.pack ? 'Packing record' : 'Batch record';
@@ -144,6 +148,10 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
     content.push(heading(`Stage ${si + 1}: ${s.name}`));
     content.push(small([s.kind === 'preparation' ? 'Preparation' : s.kind === 'sub-batch' ? `${s.count} sub-batches` : 'Stage', s.role, s.roomTypes.length ? `rooms: ${s.roomTypes.join(', ')}` : '',
       ...yields].filter(Boolean).join(' · '), { margin: [0, 0, 0, 4] }));
+    // Owner 30 Nov 2026: each room the stage used, with its own line clearance (a room used without one in red).
+    for (const x of rooms.filter((y) => y.stage === si)) {
+      content.push(small(`Line clearance per room${s.kind === 'sub-batch' ? ` (sub-batch ${x.sub})` : ''}: ${[...x.cleared, ...x.notCleared].join(' · ')}`, { margin: [0, 0, 0, 4], ...(x.notCleared.length ? { color: RED } : {}) }));
+    }
     content.push(table([120, '*', '*', 175], ['Step', 'Recorded values', 'Calculations, limits and result', 'Who and when'], mine.map((v) => {
       const st = stepOf(v);
       const block = findBlock(st.block);

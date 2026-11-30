@@ -8,6 +8,7 @@ import { keyId, sinceUndo, stepState, type EventKind, type State, type StepEvent
 import { c1WithinLimits, convert, Dec, findUnit } from '../templates/index.js';
 import { currentValues, sameValue, durationId, durations, evaluate, failed, headerValue, HEADER_WORDS, inputChanges, type Current } from './values.js';
 import { CERTIFICATE, fieldLabel, handEntered, handFields, isHand } from './links.js';
+import { ROOM_CLEARANCE } from './rooms.js';
 
 export interface StepView extends Current {
   key: StepKey;
@@ -55,7 +56,9 @@ export function stepLabel(doc: MasterDoc, k: StepKey): string {
   const s = doc.stages[k.stage];
   const st = s?.steps[k.step];
   if (!s || !st) return `step ${keyId(k)}`;
-  const extra = [s.kind === 'sub-batch' ? `sub-batch ${k.sub}` : '', st.flow.kind === 'repeat-until' ? `round ${k.round}` : ''].filter(Boolean).join(', ');
+  // Owner 30 Nov 2026: a line clearance round after the first clears another room of the stage (shared/engine/rooms.ts).
+  const extra = [s.kind === 'sub-batch' ? `sub-batch ${k.sub}` : '', st.flow.kind === 'repeat-until' ? `round ${k.round}` : '',
+    st.block.id === ROOM_CLEARANCE && k.round > 1 ? `room ${k.round}` : ''].filter(Boolean).join(', ');
   return `${s.name} › ${stepTitle(doc, st)}${extra ? ` (${extra})` : ''}`;
 }
 
@@ -258,6 +261,8 @@ export function openSteps(doc: MasterDoc, events: readonly StepEvent[], now: Dat
         const first = findBlock(st.block)?.periodic?.alongside ? steps.find((x) => x.id === keyId({ stage: si, sub, step: ti, round: 1 })) : undefined;
         gate = first ? (finished(first, st.waitForCheck) ? null : `Waits for the first check of “${stepTitle(doc, st)}”`) : after(doc, st, last!, st.waitForCheck);
         if (after(doc, st, last!, true) !== null) closed = false;
+        // Owner 30 Nov 2026: every room's line clearance (each round) is finished and checked before the stage closes.
+        if (st.block.id === ROOM_CLEARANCE && steps.some((x) => x.key.stage === si && x.key.sub === sub && x.key.step === ti && after(doc, st, x, true) !== null)) closed = false;
       });
     }
     stages.push({ index: si, key: s.key, name: s.name, open: why.length === 0, ...(why[0] ? { blocked: why[0] } : {}), closed });
