@@ -271,6 +271,10 @@ describe('a packing batch from a released bulk batch', () => {
     await step('0.1.0.1', { received: 'yes' });
     const issued: Record<string, string> = { bottle: '10200', cap: '10200', cup: '10200', label: '10200', carton: '10200', leaflet: '10200' };
     for (const [i, k] of Object.keys(issued).entries()) await step(`0.1.${i + 1}.1`, { lot: `${k.toUpperCase()}-1`, ...handLabels('lot', 'lot'), issued: issued[k], matches: 'yes' });
+    // Loop round 1 (30 Nov 2026): the line clearance takes only the line the batch was issued to.
+    expect((await as('op1', 'POST', `/api/batches/${id}/steps/1.1.0.1/start`)).statusCode).toBe(200);
+    const other = await as('op1', 'POST', `/api/batches/${id}/steps/1.1.0.1/record`, { values: { line: 'ln-2', ...handLabels('line', 'machine') } });
+    expect(other.json()).toMatchObject({ problems: expect.arrayContaining([expect.stringContaining('this batch was issued to line FL-01, not FL-02. Clear and record line FL-01.')]) });
     await step('1.1.0.1', { ...line, ...yes('noPrevious', 'coderCleared', 'rejectsEmpty', 'clean'), cleanedOn: '2026-11-15 07:00', cleanedBy: 'CLEANER ONE' });
     await step('1.1.1.1', yes('components', 'changeParts', 'coderSet', 'specimens'));
     await step('1.1.2.1', { washer: 'rn-1', ...handLabels('washer', 'machine'), method: 'air rinse', count: '10200', visual: 'yes' });

@@ -45,7 +45,10 @@ export function t1Difference(i: T1Input): Outcome {
     if (value.isNegative() && !value.isZero() && i.allowNegative !== true) {
       refuse(`The ${nb} (${b.text}) is more than the ${na} (${a.text}); check both readings`);
     }
-    const dp = i.decimals ?? Math.max(defaultDecimals(unit), 0);
+    // Loop round 1 (30 Nov 2026, TL260010: "0.09028 kg − 0.05 kg = 0.040 kg"): the difference keeps the decimals its
+    // readings were written with (in its own unit), so a small weighing is not cut to the unit's decimals.
+    const written = a.unit.symbol === unit && b.unit.symbol === unit ? Math.max(...[a.text, b.text].map((x) => (/^-?\d+\.(\d+)/.exec(x)?.[1]?.length ?? 0))) : 0;
+    const dp = i.decimals ?? Math.max(defaultDecimals(unit), Math.min(written, 6), 0);
     return { ok: true, value, unit, shown: `${a.text} − ${b.text} = ${show(value, unit, dp)}`, ...checkOf(value, unit, i.limit) };
   });
 }
@@ -137,9 +140,13 @@ export function t4Accountability(i: T4Input): Outcome<T4Extra> {
       const lu = unitOf(i.unaccountedLimit.unit);
       unaccountedCheck = lu.kind === 'fraction' ? checkOf(unaccountedPercent, '%', i.unaccountedLimit).check : checkOf(unaccounted, u, i.unaccountedLimit).check;
     }
+    // Loop round 1 (30 Nov 2026, TLP260006: "19.80 L − 19.80 L = 0.00 L (0.01 %)"): the unaccounted line keeps the decimals
+    // the parts in its unit were written with (19.80 L − 19.798 L = 0.002 L).
+    const written = Math.max(0, ...[input, ...parts.map((x) => x.p)].filter((x) => x.unit.symbol === u).map((x) => /^-?\d+\.(\d+)/.exec(x.text)?.[1]?.length ?? 0));
+    const udp = i.decimals ?? Math.max(dp, Math.min(written, 6));
     const shown =
       `(${parts.map((x) => `${x.p.text} ${x.name}`).join(' + ')}) ÷ ${input.text} × 100 = ${fmt(value, 2)} %; ` +
-      `unaccounted ${input.text} − ${show(sum, u, dp)} = ${show(unaccounted, u, dp)} (${fmt(unaccountedPercent, 2)} %)`;
+      `unaccounted ${input.text} − ${show(sum, u, udp)} = ${show(unaccounted, u, udp)} (${fmt(unaccountedPercent, 2)} %)`;
     return { ok: true, value, unit: '%', shown, unaccounted, unaccountedUnit: u, unaccountedPercent, ...(unaccountedCheck === undefined ? {} : { unaccountedCheck }), ...checkOf(value, '%', i.limit) };
   });
 }

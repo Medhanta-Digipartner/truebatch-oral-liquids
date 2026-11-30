@@ -13,12 +13,13 @@ import { masterVersion } from './masters.js';
 import { batchRecordDoc, type RecordInput, type Signature } from '../batch-record.js';
 import { render, sendPdf } from '../pdf.js';
 import { findBlock } from '../../shared/blocks/index.js';
+import { PACKING_LINE } from '../../shared/blocks/format.js';
 import { blocking, masterChecks } from '../../shared/master/checks.js';
 import type { MasterDoc } from '../../shared/master/schema.js';
 import { Dec } from '../../shared/templates/index.js';
 import {
   ACTIONS, BATCH_ACTIONS, NOTE_ACTIONS, NOTE_EVENTS, CERTIFICATE, DEVIATION_DONE, LINK_OF, bulkRefusal, MATERIAL_USE, batchRefusal, filedKey, inLotUnit, issuedLots, bulkLeft, returnProblems, returnsOf, usedQuantity, usesOfLot, takenFromMms, stepLabel, stepPlace, stepTitle, handFields, isHand, batchView, doneProblems, limitedMissing, evaluate, lateItems, openSteps, parseKey, readValue, refusal, review, timers,
-  trainingCheck, trainingTyped, undoRefusal, outOfLimitsChange, fieldLabel, coaText, resultText, inProcessText, isPick, keyId, labRequestId, labTests, ipcCodes, currentValues, endsTheRounds, requestRound, type Training,
+  trainingCheck, trainingTyped, undoRefusal, outOfLimitsChange, fieldLabel, coaText, resultText, inProcessText, isPick, keyId, labRequestId, labAsked, labTests, ipcCodes, currentValues, endsTheRounds, requestRound, type Training,
   anotherClearance, clearsRoom, roomLines, roomNotCleared, roomOfValue,
   type Action, type BatchAction, type BatchEvent, type BulkChecked, type BulkDeviation, type BulkIssue, type BulkDeviations, type DeviationStatus, type LinkState, type Source, type StageView, type Stored, type StepEvent, type StepKey, type StepView, type Timer, type Value,
 } from '../../shared/engine/index.js';
@@ -171,9 +172,11 @@ export function labRequestOf(doc: MasterDoc, key: StepKey): { stage: string; ste
   if (!stage || !st || !block) return null;
   const tests = labTests(block.fields, (f) => { const u = f.unit?.startsWith('$') ? st.settings[f.unit.slice(1)] : f.unit; return typeof u === 'string' ? u : ''; },
     ipcCodes(doc, key.stage, key.step, block.fields));
-  if (!tests.length) return null;
+  // Loop round 1 (30 Nov 2026): only the tests the master asks for (an optional test with a limit: once the master sets it).
+  const asks = tests.filter((t) => labAsked(block, t.name, st.settings));
+  if (!asks.length) return null;
   const extra = [stage.kind === 'sub-batch' ? `sub-batch ${key.sub}` : '', st.flow.kind === 'repeat-until' ? `round ${key.round}` : ''].filter(Boolean).join(', ');
-  return { stage: stage.name, step: `${stepTitle(doc, st)}${extra ? ` (${extra})` : ''}`, tests };
+  return { stage: stage.name, step: `${stepTitle(doc, st)}${extra ? ` (${extra})` : ''}`, tests: asks };
 }
 
 /**
@@ -213,6 +216,21 @@ const noLabRequest = (v: StepView) => { const s = v.events.find((e) => e.kind ==
 // What a signer is shown of a step, and its hash: the signature is refused if the step changed since (PL-05).
 const stepContent = (batchId: number, v: StepView) => ({ batch: batchId, step: v.id, values: v.values, results: v.results });
 const stepHash = (batchId: number, v: StepView) => contentHash('batch_step', batchId, stepContent(batchId, v));
+
+/**
+ * Loop round 1 (30 Nov 2026, TIP260009 cleared another line than the one it was issued to): a packing batch runs on the
+ * line it was issued to (the issue step's line). A later step that names a packing line (line clearance before and
+ * after packing) takes only that line.
+ */
+function issuedLineRefusal(doc: MasterDoc, events: readonly StepEvent[], key: StepKey, f: { kind: string; label: string; types?: readonly string[] }, item: { itemId: string; code: string }): string | null {
+  if (!doc.pack || (key.stage === 0 && key.step === 0) || f.kind !== 'machine' || f.types?.join() !== PACKING_LINE.join()) return null;
+  const issue = findBlock(doc.stages[0]!.steps[0]!.block);
+  const field = issue?.fields.find((x) => x.kind === 'machine' && x.types?.join() === PACKING_LINE.join())?.name;
+  if (!field) return null;
+  const line = currentValues(events.filter((e) => e.stage === 0 && e.sub === 1 && e.step === 0 && e.round === 1)).values[field] as { itemId?: string; code?: string } | undefined;
+  if (!line?.itemId || line.itemId === item.itemId) return null;
+  return `${f.label}: this batch was issued to line ${line.code}, not ${item.code}. Clear and record line ${line.code}.`;
+}
 
 /**
  * Reads the values of a step. Machines and rooms are read from master data now (PL-08) and must fit the stage; then,
@@ -266,6 +284,9 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
       const type = 'type' in item ? item.type : item.area;
       const no = 'type' in item ? machineRefusal(stage, f, item, rooms, dispensingRooms(doc, rooms)) : roomRefusal(stage, item);
       if (no) { problems.push(no); continue; }
+      // Loop round 1 (30 Nov 2026, TIP260009): a packing batch runs on the line it was issued to.
+      const otherLine = 'type' in item ? issuedLineRefusal(doc, events, key, f, item) : null;
+      if (otherLine) { problems.push(otherLine); continue; }
       // The area of the room it stands in, so a later stage that runs in that area keeps it in use by the batch (equipment_use_v1).
       const room = 'room' in item ? item.room : item.code;
       const area = 'area' in item ? item.area : rooms.find((r) => r.code === room)?.area ?? null;

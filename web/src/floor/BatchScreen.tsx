@@ -239,7 +239,7 @@ function Approval({ d, blocks, reload }: { d: BatchDetail; blocks: Block[]; relo
       </section>
       {signing && (
         <SignDialog meaning="production_approved" what={`Batch ${d.batch.batchNo} · ${doc.header.productName}: the ${product.packing ? 'packing' : 'batch'} record is complete.`} onCancel={() => setSigning(false)} onSign={sign}>
-          <div className="summary-box"><p>{d.stages.length} stages closed · {d.steps.length} steps · {d.batch.deviations.length + d.batch.exceptions.length} deviation notes ({d.batch.deviations.filter((x) => x.open).length + d.batch.exceptions.filter((x) => x.decision !== 'closed').length} open)</p></div>
+          <div className="summary-box"><p>{d.stages.length} stage{d.stages.length === 1 ? '' : 's'} closed · {d.steps.length} step{d.steps.length === 1 ? '' : 's'} · {d.batch.deviations.length + d.batch.exceptions.length} deviation note{d.batch.deviations.length + d.batch.exceptions.length === 1 ? '' : 's'} ({d.batch.deviations.filter((x) => x.open).length + d.batch.exceptions.filter((x) => x.decision !== 'closed').length} open)</p></div>
         </SignDialog>
       )}
     </>

@@ -12,7 +12,7 @@
  */
 import { findBlock } from '../blocks/index.js';
 import type { FormulaLine, MasterDoc, Step } from '../master/schema.js';
-import { convert, Dec, findUnit } from '../templates/index.js';
+import { convert, Dec, findUnit, writtenDecimals } from '../templates/index.js';
 import { openSteps, stepPlace } from './batch.js';
 import { keyId, type StepEvent, type StepKey } from './state.js';
 import { evaluate } from './values.js';
@@ -170,7 +170,19 @@ export interface Taken { lot: string; balanceCode: string; gross: string; tare: 
   /** The largest net of one weighing on each balance, for its range (picks.ts rangeRefusal). */
   balances: { code: string; most: string; unit: string }[] }
 
-const n = (d: Dec) => d.toString();
+const n = (d: Dec, dp = 0) => (d.decimalPlaces() > dp ? d.toString() : d.toFixed(dp));
+/**
+ * The decimals a weight MMS wrote keeps in `to` (loop round 1, 30 Nov 2026: "0.4 kg" was printed for a balance print of
+ * 0.400 kg): MMS writes 4 decimals, so its trailing zeros are kept down to the gram (3 decimals of kg, none in g); a
+ * figure finer than that keeps its own digits.
+ */
+function shownDecimals(value: string, from: string, to: string): number {
+  const f = inUnit('1', from, to);
+  if (!f || !f.gt(0)) return 0;
+  const written = Math.max(0, writtenDecimals(value) - Math.round(Math.log10(f.toNumber())));
+  const gram = inUnit('1', 'g', to);
+  return gram && gram.gt(0) ? Math.min(written, Math.max(0, -Math.round(Math.log10(gram.toNumber())))) : written;
+}
 /** A quantity converted exactly to another unit of the same kind (kg, g, mg); null when it is not one. */
 export function inUnit(value: string, from: string, to: string): Dec | null {
   const f = findUnit(from);
@@ -196,9 +208,12 @@ export function taken(rows: readonly Dispense[], line: { code: string; name: str
   if (lots.length > 1) problems.push(`MMS weighed lots ${live.map((r) => r.lotNumber).filter((x, i, a) => a.indexOf(x) === i).join(' and ')} for this line: one weighing step takes one lot. Cancel the weighings of the other lot in MMS, or raise a deviation.`);
   else if (lotOfStep && lots[0] !== lotOfStep.trim().toUpperCase()) problems.push(`MMS weighed lot ${live[0]!.lotNumber}, but this step's target was worked out for lot ${lotOfStep}: weigh lot ${lotOfStep} in MMS, or undo the step to weigh another lot.`);
   let gross = new Dec(0), tare = new Dec(0), net = new Dec(0);
+  let dp = 0;
   const most = new Map<string, Dec>();
   for (const r of live) {
     const g = inUnit(r.gross, r.unit, unit), t = inUnit(r.tare, r.unit, unit), x = inUnit(r.net, r.unit, unit);
+    // Loop round 1 (30 Nov 2026): the decimals MMS wrote (its balance's), in this unit: 0.400 kg stays 0.400 kg.
+    for (const v of [r.gross, r.tare, r.net]) dp = Math.max(dp, shownDecimals(v, r.unit, unit));
     const no = `MMS weighing ${r.containerNo ?? r.dispenseId}`;
     if (!g || !t || !x) { problems.push(`${no} is in ${r.unit || 'no unit'}, not a weight in ${unit}'s kind.`); continue; }
     if (!new Dec(r.gross).minus(r.tare).eq(new Dec(r.net))) { problems.push(`${no}: gross ${r.gross} − tare ${r.tare} is not its net ${r.net} ${r.unit}.`); continue; }
@@ -219,7 +234,7 @@ export function taken(rows: readonly Dispense[], line: { code: string; name: str
   };
   const asOf = live.map((r) => r.dataAsOf).filter((x): x is string => !!x).sort().at(-1) ?? null;
   return { ok: true, value: {
-    lot: sorted[0]!.lotNumber.trim(), balanceCode: sorted[0]!.balanceCode!, gross: n(gross), tare: n(tare), net: n(net), unit, asOf,
+    lot: sorted[0]!.lotNumber.trim(), balanceCode: sorted[0]!.balanceCode!, gross: n(gross, dp), tare: n(tare, dp), net: n(net, dp), unit, asOf,
     ref: sorted.map((r) => r.dispenseId).join(','),
     shown: `MMS dispensing, lot ${sorted[0]!.lotNumber.trim()}, ${sorted.length} weighing${sorted.length > 1 ? 's' : ''} (net ${n(net)} ${unit}): ${sorted.map(one).join('; ')}`,
     balances: [...most].map(([code, d]) => ({ code, most: n(d), unit })),

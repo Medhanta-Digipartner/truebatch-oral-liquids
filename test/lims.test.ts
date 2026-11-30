@@ -410,10 +410,8 @@ describe('the lab request a step opens (report.lab_request_v1)', () => {
     expect(await requests(b.batchNo)).toEqual([]);
     await as('asha', 'POST', `/api/batches/${b.id}/steps/0.1.0.1/start`, {});
     expect(await requests(b.batchNo)).toEqual([{ request_id: `${b.batchNo}/0.1.0.1`, batch_no: b.batchNo, product_code: 'P', stage_title: 'Stage 0', step_key: '0.1.0.1',
-      step_title: 'Bulk test (hold)', status: 'open', tests: [
-        { code: 'bulk-test.ph', name: 'ph', label: 'pH', unit: 'pH', individual: null }, { code: 'bulk-test.density', name: 'density', label: 'Density', unit: 'g/mL', individual: null },
-        { code: 'bulk-test.viscosity', name: 'viscosity', label: 'Viscosity', unit: 'mPa·s', individual: null }, { code: 'bulk-test.assay', name: 'assay', label: 'Assay (% of target)', unit: '%', individual: null },
-        { code: 'bulk-test.ethanol', name: 'ethanol', label: 'Alcohol content', unit: '%v/v', individual: null }, { code: 'bulk-test.preservative', name: 'preservative', label: 'Preservative content (% of target)', unit: '%', individual: null }] }]);
+      // Loop round 1 (30 Nov 2026, TL260010): only the tests the master limits (here the pH), not every test of the block.
+      step_title: 'Bulk test (hold)', status: 'open', tests: [{ code: 'bulk-test.ph', name: 'ph', label: 'pH', unit: 'pH', individual: null }] }]);
     const { resultId } = await inProcess(b.batchNo, `${b.batchNo}/0.1.0.1`, { reported: '5.2', unit: '', figure: 'result', test: 'pH' });
     expect((await recordAt(b.id, '0.1.0.1', { reference: 'IPC/1', appearance: 'yes', ph: { lims: resultId } })).statusCode).toBe(200);
     // Round 43: done once its result is picked (a later round may pick it too), not when the step is signed.
