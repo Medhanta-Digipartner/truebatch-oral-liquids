@@ -88,7 +88,7 @@ answering) or **ok**.
   step is signed done), `read_at`, `data_as_of`, `target_reason` (0028), `undone_at` and `undo_reason` (0029, fix 30 Nov
   2026, as in every TrueBatch edition: when the step was last undone and the reason signed; every MMS weighing of the line
   made before `undone_at` is void: TrueBatch never takes it, MMS gives its material back to its lot and the line is weighed
-  again; this edition has no undo of a weighing step yet, so both read null). The target is worked out in the app and kept in the insert-only
+  again; null while the step was never undone; the undo is "Undo: weigh another lot" on the weigh step, 0030). The target is worked out in the app and kept in the insert-only
   `batch_requirement` (the latest row of a line counts) when it changes: at issue, after every action on the batch and
   once a minute for every unfinished batch (`server/dispense.ts`, the job of `server/late.ts`). Packing does not migrate
   it. MMS publishes each weighing (`report.dispense_v1`; appended `simulated` and `product`), read through the MMS link: only

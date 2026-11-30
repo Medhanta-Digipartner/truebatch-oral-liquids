@@ -4,7 +4,7 @@
  */
 import { findBlock, type Block } from '../blocks/index.js';
 import { materialLines, type MasterDoc, type Step } from '../master/schema.js';
-import { keyId, stepState, type EventKind, type State, type StepEvent, type StepKey } from './state.js';
+import { keyId, sinceUndo, stepState, type EventKind, type State, type StepEvent, type StepKey } from './state.js';
 import { c1WithinLimits, convert, Dec, findUnit } from '../templates/index.js';
 import { currentValues, sameValue, durationId, durations, evaluate, failed, headerValue, HEADER_WORDS, inputChanges, type Current } from './values.js';
 import { CERTIFICATE, fieldLabel, handEntered, handFields, isHand } from './links.js';
@@ -265,8 +265,26 @@ export function openSteps(doc: MasterDoc, events: readonly StepEvent[], now: Dat
   return { stages, steps };
 }
 
+/**
+ * Fix 30 Nov 2026 (Tablets A7, "Undo: weigh another lot"): why a step cannot be undone to weigh another lot; null when
+ * it can. Only a weighing of a lot (a weigh step; not a packing master; a charge-in is not undone), and only while no
+ * later step uses it: the next step of the stage has nothing recorded, and no result of another step was worked out
+ * from it.
+ */
+export function undoRefusal(doc: MasterDoc, events: readonly StepEvent[], key: StepKey): string | null {
+  const st = doc.stages[key.stage]?.steps[key.step];
+  const block = st && findBlock(st.block);
+  if (!block || doc.pack || block.gmp !== 'weighing' || !block.fields.some((f) => f.kind === 'lot')) return 'Only a weighing of a lot can be undone.';
+  const mine = events.filter((e) => e.stage === key.stage && e.sub === key.sub && e.step === key.step).map((e) => e.id);
+  const next = events.some((e) => e.stage === key.stage && e.sub === key.sub && e.step === key.step + 1);
+  const used = events.some((e) => !(e.stage === key.stage && e.sub === key.sub && e.step === key.step) && (e.payload.uses ?? []).some((u) => mine.includes(u)));
+  return next || used ? 'A later step has been recorded after this weighing: it cannot be undone now. Correct the value with a reason, or raise a deviation.' : null;
+}
+
 /** Why the performer cannot sign the step as done now; empty when they can. */
-export function doneProblems(doc: MasterDoc, v: StepView, now: Date): string[] {
+export function doneProblems(doc: MasterDoc, all: StepView, now: Date): string[] {
+  // An undone weighing is recorded again: only what came after counts (the start keeps its time).
+  const v = { ...all, events: [...all.events.filter((e) => e.kind === 'started'), ...sinceUndo(all.events).filter((e) => e.kind !== 'started')] };
   const st = doc.stages[v.key.stage]?.steps[v.key.step];
   const block = st && findBlock(st.block);
   if (!st || !block) return ['This step has no block'];

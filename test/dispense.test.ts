@@ -357,7 +357,7 @@ describe('the weighing step takes MMS\'s weighings (link on)', () => {
     expect(s.problems).toContain('Out of limits: Net against target. Add a deviation note first.');
   });
 
-  it('fix 30 Nov 2026: batch_requirement_v1 ends with undone_at and undo_reason (as every edition; null: no undo of a weighing step here yet); a weighing MMS cancelled is never taken', async () => {
+  it('fix 30 Nov 2026: batch_requirement_v1 ends with undone_at and undo_reason (as every edition; null: the step never undone); a weighing MMS cancelled is never taken', async () => {
     const b = await issue();
     await act(b.id, '1.1.0.1', 'start');
     expect((await record(b.id, '1.1.0.1', { lot: 'API-OK' })).statusCode).toBe(200);
@@ -377,6 +377,38 @@ describe('the weighing step takes MMS\'s weighings (link on)', () => {
     // undone_at and undo_reason are the view's last columns (columns are only ever added at the end).
     const cols = await t.owner.unsafe<{ name: string }[]>(`select attname as name from pg_attribute where attrelid = '${t.schema}_report.batch_requirement_v1'::regclass and attnum > 0 order by attnum`);
     expect(cols.map((c) => c.name).slice(-3)).toEqual(['target_reason', 'undone_at', 'undo_reason']);
+  });
+
+  it('fix 30 Nov 2026 (Tablets TB260013): "Undo: weigh another lot" reaches MMS (batch_requirement_v1.undone_at, undo_reason); the weighing made before it is never taken', async () => {
+    const b = await issue();
+    await act(b.id, '1.1.0.1', 'start');
+    expect((await record(b.id, '1.1.0.1', { lot: 'API-2' })).statusCode).toBe(200);
+    const targetNow = async () => Number((await stepOf(b.id, '1.1.0.1')).results.target!.value);
+    const api = (n: number, lot: string, target: number) => `('MAT-001', null::uuid, '${lot}', ${n}, ${(target + 0.5).toFixed(3)}, 0.500, ${target.toFixed(3)}, 'kg', 'BAL-01', 'SN-1', 'OP TWO', 'BTH-1', 'within', null, null)`;
+    await weigh(b.batchNo, 'api', api(1, 'API-2', await targetNow()));
+    expect((await published(b.batchNo)).find((r) => r.line_key === 'api')).toMatchObject({ target_lot_number: 'API-2', undone_at: null, undo_reason: null });
+    // Undone (another lot is weighed): the old weighing stays in MMS until MMS gives it back, but it no longer counts here.
+    const u = await act(b.id, '1.1.0.1', 'undo', { proof: proofFor('asha'), contentHash: (await stepOf(b.id, '1.1.0.1')).contentHash, reason: 'Lot API-2 too small' });
+    expect(u.statusCode, u.body).toBe(200);
+    expect((await record(b.id, '1.1.0.1', { lot: 'API-OK' })).statusCode).toBe(200);
+    const req = (await published(b.batchNo)).find((r) => r.line_key === 'api')!;
+    expect(req).toMatchObject({ target_lot_number: 'API-OK', dispensed: false, undo_reason: 'Lot API-2 too small' });
+    expect(req.undone_at).toBeInstanceOf(Date);
+    const shown = (await as('asha', 'GET', `/api/batches/${b.id}/dispense?key=1.1.0.1`)).json() as { rows: (Dispense & { beforeUndo?: boolean })[]; problems: string[] };
+    expect(shown.rows.map((r) => [r.lotNumber, r.beforeUndo])).toEqual([['API-2', true]]);
+    expect(await problems(take(b.id, '1.1.0.1'))).toEqual([expect.stringMatching(/^MMS has no weighing of MAT-001 .* for this line yet/)]);
+    // MMS weighs the new lot (and gives the old weighing back: cancelled): taken, signed, and MMS sees it dispensed.
+    await t.owner.unsafe(`update ${MMS}.dispense_v1 set status = 'cancelled' where batch_number = '${b.batchNo}' and lot_number = 'API-2'`);
+    // (the target of lot API-OK, worked out with its own certificate values)
+    await weigh(b.batchNo, 'api', api(2, 'API-OK', await targetNow()));
+    const r = await take(b.id, '1.1.0.1');
+    expect(r.statusCode, r.body).toBe(200);
+    expect((await stepOf(b.id, '1.1.0.1')).values.lot).toBe('API-OK');
+    const d = await done(b.id, '1.1.0.1');
+    expect(d.statusCode, d.body).toBe(200);
+    expect((await published(b.batchNo)).find((x) => x.line_key === 'api')).toMatchObject({ dispensed: true, undo_reason: 'Lot API-2 too small' });
+    const use = await t.owner.unsafe<{ lot_number: string }[]>(`select lot_number from ${t.schema}_report.material_use_v1 where batch_number = $1 and material_code = 'MAT-001'`, [b.batchNo]);
+    expect(use).toEqual([{ lot_number: 'API-OK' }]);
   });
 
   it('MMS down: the weights are typed from the balance print, marked typed by hand; "Take from MMS" says MMS does not answer', async () => {

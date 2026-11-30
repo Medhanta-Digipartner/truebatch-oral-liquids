@@ -30,7 +30,9 @@ done (process parameters and in-process checks, one row per reading) with the ma
 continued process verification (`docs/design.md` "Readings for CPV").
 `batch_requirement_v1` (0027) lists what each weigh step must dispense (the engine's target and tolerance) for MMS,
 which dispenses on its balances; the weigh step then takes MMS's weighings (`dispense_v1`), not typed (`docs/design.md`
-"Dispensing in MMS").
+"Dispensing in MMS"). Fix 30 Nov 2026: "Undo: weigh another lot" (a weigh step, with a reason and a signature, while
+no later step uses it; 0030): material_use_v1 (0031) and reading_v1 (0032) leave the undone weighing out until it is
+signed again, and batch_requirement_v1 tells MMS when it was undone.
 
 ## TrueBatch Oral Liquids Packing
 The packing batch record is a separate product on the platform, built from this repository on the same engine and
