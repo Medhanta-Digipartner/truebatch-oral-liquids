@@ -286,7 +286,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
         <div className="lbl"><span>{f.label}</span></div>
         <div className="recorded">
           <span>{valueText(v, mdUnit)}</span>
-          {e && <span className="by">{e.personName}, {plainClock(e.at)}</span>}
+          {e && <span className="by">{e.personName ?? (e.payload.mmsPick ? 'MMS pick' : 'server')}, {plainClock(e.at)}</span>}
           {can('correct') && v !== undefined && !pulled && <button className="big" onClick={() => setDialog({ kind: 'correct', field: f })}>Correct</button>}
         </div>
         {src && <p className="muted small">{sourceWords(src)}</p>}
@@ -334,7 +334,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
               <div className="panel-head"><h2>What was recorded</h2>{lastDone && <span className="muted">performed by {lastDone.personName}, {plainClock(lastDone.at)}</span>}</div>
               <table className="recorded-table"><thead><tr><th>Field</th><th>Value</th><th>Recorded by</th></tr></thead>
                 <tbody>{fields.filter((f) => row.values[f.name] !== undefined).map((f) => (
-                  <tr key={f.name}><td>{f.label}<small className="muted"> {sourceWords(row.source[f.name])}</small></td><td className="v">{valueText(row.values[f.name], mdUnit)}</td><td>{by[f.name] ? `${by[f.name]!.personName}, ${plainClock(by[f.name]!.at)}` : '—'}</td></tr>
+                  <tr key={f.name}><td>{f.label}<small className="muted"> {sourceWords(row.source[f.name])}</small></td><td className="v">{valueText(row.values[f.name], mdUnit)}</td><td>{by[f.name] ? `${by[f.name]!.personName ?? (by[f.name]!.payload.mmsPick ? 'MMS pick' : 'server')}, ${plainClock(by[f.name]!.at)}` : '—'}</td></tr>
                 ))}</tbody></table>
               {handEntered(row.source) && <p className="notice warn">Entered by hand because a link is off or down: check each value against the status label, the lot label and the QC report.</p>}
               {fields.filter((f) => row.values[f.name] !== undefined).map((f) => <Replaced key={f.name} h={history} field={f.name} names={names} label={f.label} mdUnit={mdUnit} />)}
@@ -582,6 +582,9 @@ function StageSummary({ d, blocks, row }: { d: BatchDetail; blocks: Block[]; row
   );
 }
 
+type PickPayload = { lot: string; pickedBy: string | null; pickedAt: string | null; changeReason: string | null };
+const pickedText = (p: PickPayload) => `Lot ${p.lot} picked in MMS by ${p.pickedBy ?? '—'}${p.pickedAt ? ` at ${plainClock(p.pickedAt)}` : ''}${p.changeReason ? ` (changed: ${p.changeReason})` : ''}`;
+
 function History_({ h, block, deviations, exceptions }: { h: History | null; block: Block; deviations: Deviation[]; exceptions: ExceptionRow[] }) {
   if (!h) return <section className="dash-panel"><div className="skel skel-line w30" /><div className="skel skel-line w60" /></section>;
   const trained = (e: FloorEvent) => { const t = trainingOf(e); return t ? ` · ${trainingText(t)}` : ''; };
@@ -589,7 +592,8 @@ function History_({ h, block, deviations, exceptions }: { h: History | null; blo
   // Fix 30 Nov 2026: each value as recorded, so a value typed again before signing keeps its first value in the history.
   const valued = (e: FloorEvent) => Object.entries(e.payload.values ?? {}).map(([k, x]) => `${fieldLabel(block.fields, k)} ${valueText(x as Parameters<typeof valueText>[0])}`).join(', ');
   const what = (e: FloorEvent) => ({
-    started: 'Started', value: e.payload.outOfLimits?.length ? `Changed ${valued(e)} (out of limits before): “${e.payload.reason ?? ''}”` : `Recorded ${valued(e)}`, done: `Signed: performed${trained(e)}`, checked: `Signed: verified (second person)${trained(e)}`, sent_back: `Sent back: “${e.payload.reason}”`,
+    // Dispensing ahead (1 Dec 2026): a lot MMS picked, recorded by the server with its certificate values.
+    started: 'Started', value: e.payload.mmsPick ? `${pickedText(e.payload.mmsPick as PickPayload)}: recorded ${valued(e)} (by the server)` : e.payload.outOfLimits?.length ? `Changed ${valued(e)} (out of limits before): “${e.payload.reason ?? ''}”` : `Recorded ${valued(e)}`, done: `Signed: performed${trained(e)}`, checked: `Signed: verified (second person)${trained(e)}`, sent_back: `Sent back: “${e.payload.reason}”`,
     corrected: `Corrected ${fields(e)}: “${e.payload.reason}”`, not_applicable: `Not applicable: “${e.payload.reason}”`, late: 'Ran over its time (recorded by the server)',
     // The deviation's number and status, read live: the one written with the note, or the one Deviations filed from it.
     note: `Deviation note${((x) => (x ? ` ${deviationText(x)}` : e.payload.reference ? ` ${e.payload.reference}` : ''))(deviations.find((x) => x.note === e.id))}: “${e.payload.text}”${((x) => (x ? ` · ${exceptionText(x, plainClock)}` : ''))(exceptions.find((x) => x.note === e.id))}`, qa_released_hold: 'QA released the hold',

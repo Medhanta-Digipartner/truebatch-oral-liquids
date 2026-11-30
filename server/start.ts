@@ -28,7 +28,7 @@ export async function start(product: Product, webRoot?: string) {
 
   await app.listen({ port: config.PORT, host: config.HOST });
   // A hold time or periodic check that ran over is recorded once (server/late.ts).
-  const stopLate = scheduleLate(sql, (msg) => app.log.info(msg));
+  const stopLate = scheduleLate(sql, (msg) => app.log.info(msg), undefined, app);
 
   for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     process.on(signal, async () => {

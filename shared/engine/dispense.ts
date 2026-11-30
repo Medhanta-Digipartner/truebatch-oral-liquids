@@ -139,6 +139,32 @@ export function afterUndo<R extends Pick<Dispense, 'weighedAt'>>(rows: readonly 
   return rows.map((r) => (r.weighedAt && new Date(r.weighedAt).getTime() < at ? { ...r, beforeUndo: true } : r));
 }
 
+/**
+ * Dispensing ahead (1 Dec 2026, ported from Tablets): the lot MMS picked for a line before the batch record has one
+ * (report.dispense_lot_pick_v1, one row per pick; a new pick_id for the same line is a changed pick, which MMS allows
+ * only while the line has no weighing). A target of the lot is then worked out for that lot (server/dispense.ts takePicks).
+ */
+export interface LotPick {
+  pickId: string; batchNumber: string; lineKey: string; materialCode: string | null; materialMasterId: string | null; lotNumber: string;
+  pickedBy: string | null; pickedAt: string | null; product: string | null; pickReason: string | null; changeReason: string | null; dataAsOf: string | null;
+}
+
+/** The pick standing for a line: its latest (by the time it was picked). */
+export function standingPick(picks: readonly LotPick[], lineKey: string): LotPick | undefined {
+  return picks.filter((p) => p.lineKey === lineKey && p.lotNumber.trim())
+    .sort((a, b) => (a.pickedAt ?? '').localeCompare(b.pickedAt ?? '')).at(-1);
+}
+
+/** The record's words for a pick: "Lot API-1 picked in MMS by OP ONE at 2026-12-01T04:30:00.000Z (changed: …)". */
+export const pickWords = (p: LotPick) => `Lot ${p.lotNumber.trim()} picked in MMS by ${p.pickedBy?.trim() || '—'}${p.pickedAt ? ` at ${p.pickedAt}` : ''}${
+  p.changeReason?.trim() ? ` (changed: ${p.changeReason.trim()})` : p.pickReason?.trim() ? ` (${p.pickReason.trim()})` : ''}`;
+
+/** Why another lot may not be recorded on a line while MMS's pick stands (MMS's pick rules); null when it may. */
+export function pickRefusal(p: LotPick | undefined, lot: string): string | null {
+  if (!p || p.lotNumber.trim().toUpperCase() === lot.trim().toUpperCase()) return null;
+  return `${pickWords(p)} for this line: this step weighs that lot. To weigh lot ${lot.trim()}, change the pick in MMS (MMS allows it while the line has no weighing).`;
+}
+
 /** What a weighing step takes from MMS: the lot, the balance, the sums of the gross and tare weights in the field's unit. */
 export interface Taken { lot: string; balanceCode: string; gross: string; tare: string; net: string; unit: string; ref: string; shown: string; asOf: string | null;
   /** The largest net of one weighing on each balance, for its range (picks.ts rangeRefusal). */

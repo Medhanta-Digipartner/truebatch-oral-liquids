@@ -175,6 +175,9 @@ beforeAll(async () => {
         tolerance_result text default 'within', exception_reason text, qa_decided_by text, weighed_by text default 'OP ONE', weighed_at timestamptz default now(),
         verified_by text, status text default 'dispensed', booth_code text, read_at timestamptz default now(), data_as_of timestamptz default now(),
         simulated boolean default false, product text default 'truebatch_liquids');
+      create table ${MMS}.dispense_lot_pick_v1 (pick_id uuid default gen_random_uuid(), batch_number text, line_key text, material_code text, material_master_id uuid,
+        lot_number text, picked_by text, picked_at timestamptz default now(), product text default 'truebatch_liquids', pick_reason text, change_reason text,
+        read_at timestamptz default now(), data_as_of timestamptz default now());
       create table ${LB}.equipment_status_v1 (master_id text, code text, kind text, state text, fit_for_use boolean, blockers text[], warnings text[], in_use_batch text,
         cleaned_at timestamptz, cleaned_by text, checked_at timestamptz default now(), read_at timestamptz default now(), data_as_of timestamptz default now());
       insert into ${LB}.equipment_status_v1 (master_id, code, kind, state, fit_for_use, blockers, warnings) values
@@ -442,6 +445,95 @@ describe('the weighing step takes MMS\'s weighings (link on)', () => {
     const s = await stepOf(b.id, '0.1.0.1');
     expect(s.source.gross).toBeUndefined();
     expect(s.results.net).toMatchObject({ ok: true, value: '1' });
+  });
+});
+
+// Dispensing ahead (1 Dec 2026, ported from Tablets): MMS picks the lot of a line before the batch record has one
+// (report.dispense_lot_pick_v1); the batch record takes it, so a target of the lot is worked out and published for it.
+describe('dispensing ahead: the lot MMS picked before the batch record has one (dispense_lot_pick_v1)', () => {
+  const pick = (batchNo: string, line: string, lot: string, at: string, o: { product?: string; change?: string } = {}) => t.owner.unsafe(`insert into ${MMS}.dispense_lot_pick_v1
+    (batch_number, line_key, material_code, lot_number, picked_by, picked_at, product, pick_reason, change_reason) values ($1, $2, 'MAT-001', $3, 'STORE ONE', $4, $5, 'FEFO', $6)`,
+    [batchNo, line, lot, at, o.product ?? 'truebatch_liquids', o.change ?? null]);
+  const apiReq = async (batchNo: string) => (await published(batchNo)).find((r) => r.line_key === 'api')!;
+  const pickEvents = (id: number) => t.owner<{ person_id: number | null; pick: { lot: string; pickedBy: string } }[]>`
+    select person_id, payload->'mmsPick' as pick from step_events where batch_id = ${id} and kind = 'value' and payload ? 'mmsPick' order by id`;
+
+  it('no lot yet: the pick is recorded by the server ("picked in MMS by … at …", the certificate values from MMS), its target worked out and published with the lot; the filler follows', async () => {
+    const b = await issue();
+    // Another product's pick of the same batch number and line is not this product's; the batch number is matched without case.
+    await pick(b.batchNo, 'api', 'API-2', '2026-12-01T04:00:00Z', { product: 'truebatch' });
+    await pick(b.batchNo.toLowerCase(), 'api', 'API-OK', '2026-12-01T04:30:00Z');
+    expect((await apiReq(b.batchNo)).target_quantity).toBeNull();
+    expect(await refreshOpen(t.sql, t.app)).toBeGreaterThanOrEqual(2);
+    const s = await stepOf(b.id, '1.1.0.1');
+    expect(s.state).toBe('open');
+    expect(s.values).toMatchObject({ lot: 'API-OK', assay: { value: '99.1', unit: '%' } });
+    expect(s.source.lot).toMatchObject({ from: 'mms' });
+    expect(s.source.lot!.shown).toMatch(/^Lot API-OK picked in MMS by STORE ONE at 2026-12-01T04:30:00\.000Z \(FEFO\); MMS lot API-OK: approved/);
+    const api = await apiReq(b.batchNo);
+    expect(api).toMatchObject({ target_lot_number: 'API-OK', target_reason: null, unit: 'kg' });
+    expect(api.target_quantity).toBe((s.results.target as { toWeigh?: string }).toWeigh);
+    expect((await published(b.batchNo)).find((r) => r.line_key === 'lactose')!.target_quantity).not.toBeNull();
+    // One insert-only value event, by the server (no person), with the pick; taken once.
+    expect(await pickEvents(b.id)).toEqual([{ person_id: null, pick: expect.objectContaining({ lot: 'API-OK', pickedBy: 'STORE ONE' }) }]);
+    await refreshOpen(t.sql, t.app);
+    expect(await pickEvents(b.id)).toHaveLength(1);
+    // Every other event keeps a person (0033).
+    expect(await t.owner`insert into step_events (batch_id, stage, sub, step, round, kind, payload) values (${b.id}, 1, 1, 0, 1, 'value', '{}')`.then(() => 'ok', (e: { code?: string }) => e.code)).toBe('23514');
+  });
+
+  it('a changed pick (a new pick_id) replaces the lot of the earlier pick and the target is worked out again; another lot picked here is refused while the pick stands; an undo takes the pick again', async () => {
+    const b = await issue();
+    await pick(b.batchNo, 'api', 'API-OK', '2026-12-01T04:30:00Z');
+    // Any action on the batch takes the pick, in the same transaction.
+    expect((await act(b.id, '1.1.0.1', 'start')).statusCode).toBe(200);
+    const first = await apiReq(b.batchNo);
+    expect(first.target_lot_number).toBe('API-OK');
+    await pick(b.batchNo, 'api', 'API-2', '2026-12-01T05:00:00Z', { change: 'API-OK is short' });
+    await refreshOpen(t.sql, t.app);
+    const s = await stepOf(b.id, '1.1.0.1');
+    expect(s.values).toMatchObject({ lot: 'API-2', assay: { value: '98.0', unit: '%' } });
+    expect(s.source.lot!.shown).toContain('Lot API-2 picked in MMS by STORE ONE at 2026-12-01T05:00:00.000Z (changed: API-OK is short)');
+    const second = await apiReq(b.batchNo);
+    expect(second.target_lot_number).toBe('API-2');
+    expect(second.target_quantity).not.toBe(first.target_quantity);
+    expect(second.target_quantity).toBe((s.results.target as { toWeigh?: string }).toWeigh);
+    expect(await problems(record(b.id, '1.1.0.1', { lot: 'API-OK' }))).toEqual(['Lot API-2 picked in MMS by STORE ONE at 2026-12-01T05:00:00.000Z (changed: API-OK is short) for this line: '
+      + 'this step weighs that lot. To weigh lot API-OK, change the pick in MMS (MMS allows it while the line has no weighing).']);
+    expect((await record(b.id, '1.1.0.1', { lot: 'API-2' })).statusCode).toBe(200);
+    // Undone: the lot standing in MMS is the step's lot again (to weigh another lot, the pick is changed in MMS).
+    const u = await act(b.id, '1.1.0.1', 'undo', { proof: proofFor('asha'), contentHash: (await stepOf(b.id, '1.1.0.1')).contentHash, reason: 'Container label unreadable' });
+    expect(u.statusCode, u.body).toBe(200);
+    expect((await stepOf(b.id, '1.1.0.1')).values.lot).toBe('API-2');
+    expect(await apiReq(b.batchNo)).toMatchObject({ target_lot_number: 'API-2', undo_reason: 'Container label unreadable' });
+  });
+
+  it('a pick that cannot be used is not recorded (why: the line\'s target_reason); a lot the batch record has already is kept; no pick view TrueBatch may read: as before', async () => {
+    const b = await issue();
+    await pick(b.batchNo, 'api', 'PVP-1', '2026-12-01T04:30:00Z');
+    await refreshOpen(t.sql, t.app);
+    expect((await stepOf(b.id, '1.1.0.1')).values.lot).toBeUndefined();
+    const api = await apiReq(b.batchNo);
+    expect(api).toMatchObject({ target_quantity: null, target_lot_number: null });
+    expect(api.target_reason).toMatch(/^lot PVP-1 picked in MMS cannot be used: Lot PVP-1 is MAT-003 in MMS, not MAT-001 /);
+    // Recorded here first: a later pick does not replace it.
+    const c = await issue();
+    await act(c.id, '1.1.0.1', 'start');
+    expect((await record(c.id, '1.1.0.1', { lot: 'API-OK' })).statusCode).toBe(200);
+    await pick(c.batchNo, 'api', 'API-2', '2026-12-01T04:30:00Z');
+    await refreshOpen(t.sql, t.app);
+    expect((await stepOf(c.id, '1.1.0.1')).values.lot).toBe('API-OK');
+    expect(await pickEvents(c.id)).toEqual([]);
+    // MMS publishes no pick view TrueBatch may read: nothing is taken, the lot is picked here as before.
+    const d = await issue();
+    await pick(d.batchNo, 'api', 'API-2', '2026-12-01T04:30:00Z');
+    await t.owner.unsafe(`revoke select on ${MMS}.dispense_lot_pick_v1 from truebatch_liquids_app`);
+    try {
+      await refreshOpen(t.sql, t.app);
+      expect((await stepOf(d.id, '1.1.0.1')).values.lot).toBeUndefined();
+      await act(d.id, '1.1.0.1', 'start');
+      expect((await record(d.id, '1.1.0.1', { lot: 'API-OK' })).statusCode).toBe(200);
+    } finally { await t.owner.unsafe(`grant select on ${MMS}.dispense_lot_pick_v1 to truebatch_liquids_app`); }
   });
 });
 

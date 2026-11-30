@@ -3,7 +3,7 @@ import type { Sql } from './db.js';
 import type { LinkState, Provider } from '../shared/engine/links.js';
 import type { TrainingRead } from '../shared/engine/training.js';
 import type { Coa, QcResult } from '../shared/engine/lims.js';
-import type { Dispense } from '../shared/engine/dispense.js';
+import type { Dispense, LotPick } from '../shared/engine/dispense.js';
 
 // Links to the other Medhanta products, the Logbook way (platform PL-08, D-02). Each provider is read live through
 // its report views with TrueBatch's own login, from the URL the platform writes only while the link is on
@@ -165,6 +165,23 @@ export const mmsClient = (l: Link) => ({
           entry: String(r.entry ?? ''), toleranceResult: String(r.tolerance_result ?? ''), exceptionReason: s(r.exception_reason), qaDecidedBy: s(r.qa_decided_by),
           weighedBy: s(r.weighed_by), weighedAt: s(r.weighed_at), verifiedBy: s(r.verified_by), status: String(r.status ?? ''), boothCode: s(r.booth_code), dataAsOf: s(r.data_as_of),
           simulated: (r.simulated as unknown) === true, product: s(r.product) }));
+    } catch (e) {
+      if (['42P01', '42501'].includes((e as { code?: string }).code ?? '')) return 'none' as const;
+      throw e;
+    }
+  }),
+  // Dispensing ahead (1 Dec 2026): the lots MMS picked for the lines of a batch before the batch record has them
+  // (report.dispense_lot_pick_v1), only this product's (product = the manifest's product name), the batch number matched
+  // without case. 'none' as for dispense_v1: MMS publishes no such view TrueBatch may read (nothing is picked in MMS).
+  lotPicks: (batchNo: string, product: string) => l.read(async (q, v) => {
+    try {
+      return (await q<{ pick_id: string; batch_number: string; line_key: string; material_code: string | null; material_master_id: string | null; lot_number: string | null;
+        picked_by: string | null; picked_at: Date | null; product: string | null; pick_reason: string | null; change_reason: string | null; data_as_of: string | null }[]>`
+        select pick_id::text, batch_number, line_key, material_code, material_master_id::text, lot_number, picked_by, picked_at, product, pick_reason, change_reason,
+          data_as_of::text from ${v('dispense_lot_pick_v1')} where lower(batch_number) = lower(${batchNo}) and product = ${product} order by picked_at nulls first, pick_id limit 500`)
+        .map((r): LotPick => ({ pickId: r.pick_id, batchNumber: r.batch_number, lineKey: r.line_key, materialCode: r.material_code, materialMasterId: r.material_master_id,
+          lotNumber: r.lot_number ?? '', pickedBy: r.picked_by, pickedAt: r.picked_at ? r.picked_at.toISOString() : null, product: r.product, pickReason: r.pick_reason,
+          changeReason: r.change_reason, dataAsOf: r.data_as_of }));
     } catch (e) {
       if (['42P01', '42501'].includes((e as { code?: string }).code ?? '')) return 'none' as const;
       throw e;

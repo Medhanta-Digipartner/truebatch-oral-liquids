@@ -3,9 +3,14 @@ import type { Sql, Tx } from './db.js';
 import { loadBatch, type LoadedBatch } from './routes/batches.js';
 import { findBlock } from '../shared/blocks/index.js';
 import type { MasterDoc } from '../shared/master/schema.js';
-import { afterUndo, counts, lineKeyOf, requirements, taken, targetOfLot, WEIGHED, weighedLine, type Dispense, type Requirement, type Taken } from '../shared/engine/dispense.js';
+import { afterUndo, counts, lineKeyOf, lineKeys, pickWords, requirements, standingPick, taken, targetOfLot, WEIGHED, weighedLine, type Dispense, type LotPick, type Requirement, type Taken } from '../shared/engine/dispense.js';
+import { pullLot } from './pull.js';
+import { audit } from './audit.js';
 import { dispensingRooms, machineRefusal } from '../shared/engine/picks.js';
-import type { Source, StepKey, StepView, Value } from '../shared/engine/index.js';
+import { evaluate, isHand, openSteps, sinceUndo, type Source, type StepKey, type StepView, type Value } from '../shared/engine/index.js';
+
+// Plant time zone (as server/routes/batches.ts): a lot's expiry and retest dates are the plant's days.
+const PLANT_TZ = process.env.DISPLAY_TZ ?? 'Asia/Kolkata';
 
 // Dispensing in MMS (owner, 29 Nov 2026; shared/engine/dispense.ts). The requirement each weighing step publishes
 // (report.batch_requirement_v1) is the engine's target, kept in batch_requirement (insert-only, db/migrations/0039) when
@@ -22,10 +27,15 @@ const num = (x: string | null) => (x === null ? null : x.includes('.') ? x.repla
 /** Whether a master has a weighing step MMS may dispense for. */
 export const weighs = (doc: MasterDoc) => doc.stages.some((s) => s.steps.some((st) => WEIGHED[st.block.id]));
 
-/** Keeps the batch's requirement as the engine works it out now: one new row per line whose requirement changed. */
-export async function refreshRequirements(tx: Tx | Sql, l: LoadedBatch): Promise<number> {
+/**
+ * Keeps the batch's requirement as the engine works it out now: one new row per line whose requirement changed. With
+ * the app (its MMS link), the lots MMS picked ahead are recorded first (takePicks), so their targets are worked out.
+ */
+export async function refreshRequirements(tx: Tx | Sql, l: LoadedBatch, app?: FastifyInstance): Promise<number> {
   if (!weighs(l.doc)) return 0;
-  const want = requirements(l.doc, l.events, l.now);
+  const picks = app ? await takePicks(app, tx, l) : { added: 0, reasons: new Map<string, string>() };
+  if (picks.added) l = (await loadBatch(tx, l.batch.id))!;
+  const want = requirements(l.doc, l.events, l.now).map((q) => (q.target === null && picks.reasons.has(q.lineKey) ? { ...q, reason: picks.reasons.get(q.lineKey)! } : q));
   if (!want.length) return 0;
   const have = new Map((await tx<Row[]>`
     select distinct on (line_key) line_key, step_key, step_name, material_code, material_master_id, role, target::text, unit, tolerance_pct::text, target_lot_number, target_reason
@@ -41,8 +51,67 @@ export async function refreshRequirements(tx: Tx | Sql, l: LoadedBatch): Promise
   return added;
 }
 
+/** The pick a step's lot was recorded from (takePicks), if it was. */
+const pickOf = (v: StepView) => { const s = v.source.lot; return s && !isHand(s) && s.from === 'mms' && s.ref ? s.ref : null; };
+
+/**
+ * Dispensing ahead (1 Dec 2026, ported from Tablets): MMS picks the lot of a line before the batch record has one
+ * (report.dispense_lot_pick_v1). For a weigh step whose target depends on its lot (targetOfLot), not signed since it was
+ * last undone and applicable, with NO lot recorded yet (or a lot recorded from an earlier pick), MMS's standing pick of
+ * the line is recorded in the batch record by the server (one insert-only value event without a person: the lot with
+ * its certificate values, read from MMS as any lot is, pullLot; its source "Lot … picked in MMS by … at …" with the
+ * pick's id), so the target is worked out for it and published with target_lot_number. A new pick of the same line
+ * (MMS's changed pick) replaces a lot recorded from an earlier pick. A pick that cannot be used (pullLot's refusal: not
+ * released, expired, another material…) is not recorded: its words are the line's target_reason (`reasons`). Off, not
+ * readable or down: nothing is recorded (the lot is picked here).
+ */
+export async function takePicks(app: FastifyInstance, tx: Tx | Sql, l: LoadedBatch): Promise<{ added: number; reasons: Map<string, string> }> {
+  const reasons = new Map<string, string>();
+  const keys = lineKeys(l.doc);
+  const open = openSteps(l.doc, l.events, l.now).steps.filter((v) => {
+    const st = l.doc.stages[v.key.stage]?.steps[v.key.step];
+    return !!st && !!keys.get(v.id) && targetOfLot(l.doc, st) && v.state !== 'not_applicable' && !sinceUndo(v.events).some((e) => e.kind === 'done')
+      && (typeof v.values.lot !== 'string' || !!pickOf(v));
+  });
+  if (!open.length) return { added: 0, reasons };
+  const r = await app.links.mms.lotPicks(l.batch.batchNo, app.product.id);
+  if (r.state !== 'ok' || r.value === 'none') return { added: 0, reasons };
+  let added = 0;
+  for (const v of open) {
+    const lineKey = keys.get(v.id)!;
+    const p = standingPick(r.value, lineKey);
+    if (!p || pickOf(v) === p.pickId) continue;
+    const st = l.doc.stages[v.key.stage]!.steps[v.key.step]!;
+    const block = findBlock(st.block);
+    const lot = block?.fields.find((f) => f.kind === 'lot');
+    if (!block || !lot) continue;
+    const pulled = await pullLot(app, l.doc, st, block, p.lotNumber.trim(), v.values, l.now, PLANT_TZ);
+    if (isHand(pulled.source)) { reasons.set(lineKey, `lot ${p.lotNumber.trim()} picked in MMS: its certificate values cannot be read from MMS now`); continue; }
+    if (pulled.problems.length) { reasons.set(lineKey, `lot ${p.lotNumber.trim()} picked in MMS cannot be used: ${pulled.problems.join(' ')}`); continue; }
+    const values: Record<string, Value> = { [lot.name]: p.lotNumber.trim(), ...pulled.values };
+    const source: Record<string, Source> = { [lot.name]: { ...pulled.source, shown: `${pickWords(p)}; ${pulled.source.shown}`, ref: p.pickId }, ...pulled.sources };
+    const uses: number[] = [];
+    const payload = { values, results: evaluate(l.doc, l.events, v.key, { ...v.values, ...values }, uses), uses, source,
+      mmsPick: { pickId: p.pickId, lot: p.lotNumber.trim(), pickedBy: p.pickedBy, pickedAt: p.pickedAt, reason: p.pickReason, changeReason: p.changeReason } };
+    const [e] = await tx<{ id: number }[]>`insert into step_events (batch_id, stage, sub, step, round, kind, payload)
+      values (${l.batch.id}, ${v.key.stage}, ${v.key.sub}, ${v.key.step}, ${v.key.round}, 'value', ${tx.json(payload as never)}) returning id::int`;
+    await audit(tx, { actorId: null, action: 'step.value', objectType: 'batch', objectId: l.batch.id, new: { step: v.id, event: e!.id, ...payload } });
+    added++;
+  }
+  return { added, reasons };
+}
+
+/** The pick MMS has standing for a weighing step's line now, for a lot recorded by hand here; null: none (or not known). */
+export async function standingPickOf(app: FastifyInstance, doc: MasterDoc, key: StepKey, batchNo: string): Promise<LotPick | null> {
+  const st = doc.stages[key.stage]?.steps[key.step];
+  const lineKey = st && WEIGHED[st.block.id] && targetOfLot(doc, st) ? lineKeyOf(doc, key) : undefined;
+  if (!lineKey || !batchNo) return null;
+  const r = await app.links.mms.lotPicks(batchNo, app.product.id);
+  return r.state === 'ok' && r.value !== 'none' ? standingPick(r.value, lineKey) ?? null : null;
+}
+
 /** Every batch not yet released or rejected: its requirement as worked out now (the per-minute job, server/late.ts). */
-export async function refreshOpen(sql: Sql): Promise<number> {
+export async function refreshOpen(sql: Sql, app?: FastifyInstance): Promise<number> {
   // A database without the table (TrueBatch Oral Liquids Packing: nothing it records is weighed) has nothing to keep.
   const [t] = await sql<{ ok: boolean }[]>`select to_regclass('batch_requirement') is not null as ok`;
   if (!t?.ok) return 0;
@@ -52,7 +121,7 @@ export async function refreshOpen(sql: Sql): Promise<number> {
     added += await sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(${id}::bigint)`;
       const l = await loadBatch(tx, id);
-      return l ? refreshRequirements(tx, l) : 0;
+      return l ? refreshRequirements(tx, l, app) : 0;
     });
   }
   return added;

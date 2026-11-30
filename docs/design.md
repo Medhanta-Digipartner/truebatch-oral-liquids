@@ -88,7 +88,19 @@ answering) or **ok**.
   step is signed done), `read_at`, `data_as_of`, `target_reason` (0028), `undone_at` and `undo_reason` (0029, fix 30 Nov
   2026, as in every TrueBatch edition: when the step was last undone and the reason signed; every MMS weighing of the line
   made before `undone_at` is void: TrueBatch never takes it, MMS gives its material back to its lot and the line is weighed
-  again; null while the step was never undone; the undo is "Undo: weigh another lot" on the weigh step, 0030). The target is worked out in the app and kept in the insert-only
+  again; null while the step was never undone; the undo is "Undo: weigh another lot" on the weigh step, 0030). Dispensing ahead
+  (1 Dec 2026, as Tablets): MMS publishes the lot it picked for a line before the batch record has one
+  (`report.dispense_lot_pick_v1`: `pick_id`, `batch_number`, `line_key`, the material, `lot_number`, `picked_by`,
+  `picked_at`, `product`, `pick_reason`, `change_reason`), read through the MMS link (this product's rows, the batch
+  number without case). For a weigh step whose target depends on its lot, not signed and with no lot yet, the server
+  records the standing pick (the latest of the line) in the batch record: one insert-only `value` event without a person
+  (`mmsPick` in its payload, `db/migrations/0033`), the lot read from MMS with its certificate values as any lot is,
+  shown "Lot … picked in MMS by … at …"; the target is then worked out for it and published with `target_lot_number`.
+  A new `pick_id` of the line (a changed pick, which MMS allows only while the line has no weighing) replaces a lot
+  recorded from an earlier pick. While a pick stands, another lot recorded here is refused (change the pick in MMS);
+  after an undo the standing pick is taken again. A pick that cannot be used (not released, expired, another material)
+  is not recorded; why is the line's `target_reason`. No pick view TrueBatch may read, or MMS down: the lot is picked
+  here as before. The target is worked out in the app and kept in the insert-only
   `batch_requirement` (the latest row of a line counts) when it changes: at issue, after every action on the batch and
   once a minute for every unfinished batch (`server/dispense.ts`, the job of `server/late.ts`). Packing does not migrate
   it. MMS publishes each weighing (`report.dispense_v1`; appended `simulated` and `product`), read through the MMS link: only

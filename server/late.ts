@@ -1,3 +1,4 @@
+import type { FastifyInstance } from 'fastify';
 import type { Sql } from './db.js';
 import { audit } from './audit.js';
 import { loadBatch } from './routes/batches.js';
@@ -32,8 +33,11 @@ export async function recordLate(sql: Sql): Promise<number> {
   return added;
 }
 
-/** Checks every minute inside the server process (as the Logbook's overdue job does). */
-export function scheduleLate(sql: Sql, log: (msg: string) => void, everyMs = 60_000): () => void {
+/**
+ * Checks every minute inside the server process (as the Logbook's overdue job does). `app`: its MMS link reads the lots
+ * MMS picked ahead (server/dispense.ts takePicks).
+ */
+export function scheduleLate(sql: Sql, log: (msg: string) => void, everyMs = 60_000, app?: FastifyInstance): () => void {
   let running = false;
   const tick = async () => {
     if (running) return;
@@ -47,7 +51,7 @@ export function scheduleLate(sql: Sql, log: (msg: string) => void, everyMs = 60_
     // Dispensing in MMS: every unfinished batch's requirement as the engine works it out now (server/dispense.ts), so a
     // batch issued before batch_requirement_v1, or a target waiting for another step, is listed for MMS.
     try {
-      const r = await refreshOpen(sql);
+      const r = await refreshOpen(sql, app);
       if (r) log(`dispensing: ${r} requirement line(s) changed`);
     } catch (e) {
       log(`dispensing requirement could not be worked out: ${(e as Error).message}`);
