@@ -64,6 +64,16 @@ export function num(text: unknown, what: string): Dec {
   return new Dec(t);
 }
 
+/**
+ * A number with its unit as shown: a count of one in the singular ("102 mL × 1 unit", loop round 1, 30 Nov 2026). Only
+ * the text changes: the unit stays the plural symbol, and findUnit reads the singular back.
+ */
+export function withUnit(shown: string, v: Dec, unit: Unit): string {
+  if (unit.symbol === '') return shown;
+  const one = unit.kind === 'count' && v.abs().eq(1) && unit.symbol !== 'nos' && /[^s]s$/.test(unit.symbol);
+  return `${shown} ${one ? unit.symbol.slice(0, -1) : unit.symbol}`;
+}
+
 /** Reads a value with a unit. */
 export function parse(q: Q, what: string): Parsed {
   let valueText: string;
@@ -84,7 +94,7 @@ export function parse(q: Q, what: string): Parsed {
   const unit = findUnit(unitText);
   if (unit === undefined) refuse(`${what}: the unit "${unitText}" is not in the unit list`);
   const shown = shownNumber(v, unit.symbol, { written: valueText });
-  return { v, unit, text: unit.symbol === '' ? shown : `${shown} ${unit.symbol}` };
+  return { v, unit, text: withUnit(shown, v, unit) };
 }
 
 /** Number of decimals as written: "50.300" -> 3, "105" -> 0. */
@@ -211,7 +221,7 @@ export function parseAny(x: Q | ResultValue, what: string): Parsed {
   if (isResult(x)) {
     const u = unitOf(x.unit);
     const n = shownNumber(x.value, u.symbol);
-    return { v: x.value, unit: u, text: u.symbol === '' ? n : `${n} ${u.symbol}` };
+    return { v: x.value, unit: u, text: withUnit(n, x.value, u) };
   }
   return parse(x, what);
 }

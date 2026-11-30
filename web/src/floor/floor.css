@@ -177,7 +177,7 @@
 .mms-wrap { overflow-x: auto; }
 .mms-table td, .mms-table th { padding: 8px 10px; }
 .mms-table td.nw { white-space: nowrap; }
-.mms-table .mms-sn { display: block; }
+.mms-table .mms-sn { display: block; white-space: nowrap; }
 .mms-table tr.mms-main td { border-bottom: 0; padding-bottom: 2px; }
 .mms-table tr.mms-who td { padding-top: 0; color: var(--muted); }
 .mms-table tbody.muted td { color: var(--muted); }

@@ -18,7 +18,8 @@ describe('plant time', () => {
     expect(valueText('2026-11-15')).toBe('15 Nov 2026');
     // A lot or batch code that holds a date-like part is left as it is.
     expect(plantText('Lot A-2026-11-15, LOT2026-11-15X, expiry month 2028-10')).toBe('Lot A-2026-11-15, LOT2026-11-15X, expiry month 2028-10');
-    expect(valueText('2026-11-15 17:38:16.254+00')).toBe('15 Nov 2026, 23:08 IST');
+    // In the printed record the time and IST are kept on one line (a no-break space).
+    expect(valueText('2026-11-15 17:38:16.254+00')).toBe('15 Nov 2026, 23:08\u00a0IST');
   });
 
   it('a date: 31 Oct 2029', () => {

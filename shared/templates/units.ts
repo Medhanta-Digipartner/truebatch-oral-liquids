@@ -110,7 +110,11 @@ const UNITS = new Map<string, Unit>(TABLE.map(([symbol, kind, factor, offset]) =
 export function findUnit(symbol: string): Unit | undefined {
   const s = symbol.trim();
   const alias = ALIASES[s];
-  return UNITS.get(s) ?? (alias === undefined ? undefined : UNITS.get(alias));
+  const found = UNITS.get(s) ?? (alias === undefined ? undefined : UNITS.get(alias));
+  if (found) return found;
+  // A count written in the singular ("1 vial", as a count of one is shown) is its plural unit.
+  const plural = UNITS.get(`${s}s`);
+  return plural?.kind === 'count' ? plural : undefined;
 }
 
 const POTENCY: Kind[] = ['IU', 'CFU', 'activity units'];
