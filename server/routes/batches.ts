@@ -252,6 +252,7 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
   }
   const out: Record<string, Value> = {};
   const source: Record<string, Source> = {};
+  const cleared: string[] = [];
   const problems: string[] = [];
   // 0. Dispensing in MMS (owner, 29 Nov 2026; server/dispense.ts): "Take from MMS" ({ dispense: 'mms' }) takes the lot,
   // the balance and the sums of the gross and tare weights of MMS's weighings for the step's line; the lot and the
@@ -314,6 +315,7 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
     source[name] = pulled.source;
     Object.assign(out, pulled.values);
     Object.assign(source, pulled.sources);
+    cleared.push(...pulled.cleared ?? []);
   }
   // 2. everything typed, with the questions of what is now entered by hand
   const sources = { ...current.source, ...source };
@@ -383,8 +385,10 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
   if (problems.length) throw new StepError(400, 'invalid_values', problems);
   if (fromMms) { const t = takenValues(fromMms); Object.assign(out, t.values); Object.assign(source, t.source); }
   if (mmsDown) for (const n of ['gross', 'tare']) if (out[n] !== undefined && !source[n]) source[n] = { from: 'hand', link: 'mms', state: 'down' };
-  return { values: out, source };
+  return { values: out, source, cleared };
 }
+
+const withoutKeys = <T>(o: Record<string, T>, keys: readonly string[]) => Object.fromEntries(Object.entries(o).filter(([k]) => !keys.includes(k)));
 
 const reason = z.string().trim().min(1).max(1000);
 const values = z.record(z.string(), z.unknown());
@@ -1036,9 +1040,11 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
           const uses: number[] = [];
           if (b.values) {
             const typed = await readValues(app, tx, l.doc, key, b.values, l.now, v, l.batch.batchNo, l.events);
-            payload = { values: typed.values, results: evaluate(l.doc, l.events, key, { ...v.values, ...typed.values }, uses), uses,
+            // Loop round 2 (1 Dec 2026): a value of the previous lot the new lot has none of goes with the lot change (pullLot).
+            const values = { ...withoutKeys(v.values, typed.cleared), ...typed.values };
+            payload = { values: typed.values, ...(typed.cleared.length ? { cleared: typed.cleared } : {}), results: evaluate(l.doc, l.events, key, values, uses), uses,
               ...(Object.keys(typed.source).length ? { source: typed.source } : {}) };
-            const no = await stockProblem(app, tx, l, v, { ...v.values, ...typed.values }, payload.results as Record<string, Stored>, { ...v.source, ...typed.source });
+            const no = await stockProblem(app, tx, l, v, values, payload.results as Record<string, Stored>, { ...withoutKeys(v.source, typed.cleared), ...typed.source });
             if (no) throw new StepError(409, 'not_in_stock', [no]);
             // Fix 30 Nov 2026: a value recorded over another while the step is out of limits needs a reason; the first value
             // stays in the record (a corrected out-of-limit reading). Otherwise a record carries no reason.

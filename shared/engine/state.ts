@@ -34,6 +34,8 @@ export interface Payload {
   // Fix 30 Nov 2026: a value event that changed a recorded value while the step was out of limits: the results out of
   // limits then, in words (it carries a reason; values.ts keeps the first value as replaced).
   outOfLimits?: string[];
+  // Loop round 2 (1 Dec 2026): values the event takes away (a certificate value of the previous lot the new lot has none of).
+  cleared?: string[];
   [k: string]: unknown;
 }
 export interface StepEvent extends StepKey {

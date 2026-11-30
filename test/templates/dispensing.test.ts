@@ -210,6 +210,10 @@ describe('T9 Potency-adjusted quantity and C5 same basis', () => {
 });
 
 describe('T10 Compensating excipient', () => {
+  it('T10: a small filler quantity ends with the figure it is weighed to (loop round 2, TC260014: 0.6839 kg, not 0.684 kg)', () => {
+    const r = ok(t10Compensating({ fillers: [{ name: 'Mannitol', standard: '0.700 kg' }], adjusted: [{ name: 'API', standard: '2.000 kg', adjusted: '2.016074 kg' }] }));
+    expect(r.shown).toBe('0.700 kg − [(2.0160… kg − 2.000 kg)] = 0.6839 kg Mannitol');
+  });
   it('T10: levothyroxine (formulation 2): MCC reduced by the extra API, 54.265 kg − (14.0166 − 12.5) g = 54.263483 kg', () => {
     const r = ok(t10Compensating({ fillers: [{ name: 'MCC', standard: '54.265 kg' }], adjusted: [{ name: 'levothyroxine', standard: '12.500 g', adjusted: '14.0166 g' }] }));
     expect(r.value.toFixed(6)).toBe('54.263483');
