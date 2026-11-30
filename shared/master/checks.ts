@@ -150,8 +150,11 @@ export function masterChecks(doc: MasterDoc): Problem[] {
       // Round 45: an in-process block in the master more than once (a bulk test before and after an adjustment) has a
       // code for each occurrence ('@1', '@2'), which LIMS's in-process specification maps one by one.
       const times = doc.stages.reduce((n, x) => n + x.steps.filter((y) => y.block.id === st.block.id).length, 0);
-      const codes = [...new Set(Object.values(ipcCodes(doc, si, ti, block.fields)))];
-      if (times > 1 && codes.length) out.push({ level: 'info', path: p, message: `${block.name} is in this master ${times} times: this step's in-process test is ${codes.join(', ')}. QLIMS specification must map each occurrence` });
+      // Loop round 1 (30 Nov 2026): said with the test's label and the occurrence, never the internal code.
+      const coded = ipcCodes(doc, si, ti, block.fields);
+      const tests = block.fields.filter((f) => coded[f.name]).map((f) => f.label);
+      const nth = doc.stages.flatMap((x) => x.steps).filter((y) => y.block.id === st.block.id).indexOf(st) + 1;
+      if (times > 1 && tests.length) out.push({ level: 'info', path: p, message: `${block.name} is in this master ${times} times: this step is occurrence ${nth} (in-process test: ${tests.join(', ')}). The QLIMS specification must map each occurrence.` });
     });
   });
   return out.map((p) => ({ ...p, message: plainWords(p.message) }));

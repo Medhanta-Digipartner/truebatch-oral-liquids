@@ -795,8 +795,8 @@ describe('round 45: in-process test codes unique within the product (lab_request
   it('TL-14 the master check says a repeated in-process block must be mapped in QLIMS for each occurrence (info, not blocking)', () => {
     const info = masterChecks(doc).filter((p) => p.level === 'info');
     expect(info.map((p) => [p.path, p.message])).toEqual([
-      ['stages[0].steps[0]', 'Blend uniformity sampling is in this master 2 times: this step\'s in-process test is blend-uniformity.results@1. QLIMS specification must map each occurrence'],
-      ['stages[1].steps[1]', 'Blend uniformity sampling is in this master 2 times: this step\'s in-process test is blend-uniformity.results@2. QLIMS specification must map each occurrence'],
+      ['stages[0].steps[0]', 'Blend uniformity sampling is in this master 2 times: this step is occurrence 1 (in-process test: Content at 10 locations (% of label claim)). The QLIMS specification must map each occurrence.'],
+      ['stages[1].steps[1]', 'Blend uniformity sampling is in this master 2 times: this step is occurrence 2 (in-process test: Content at 10 locations (% of label claim)). The QLIMS specification must map each occurrence.'],
     ]);
     expect(masterChecks(small([{ steps: [buStep, btStep()] }])).filter((p) => p.level === 'info')).toEqual([]);
   });
