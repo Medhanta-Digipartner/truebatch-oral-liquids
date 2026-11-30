@@ -106,6 +106,12 @@ describe('master checks', () => {
     expect(after((d) => { d.formula[1]!.adjust = { compensates: ['nothing'] }; })).toEqual(['error - formula[1].adjust.compensates: No other formula line nothing to compensate']);
   });
 
+  it('loop round 1: a compensating filler weighed before the line it makes up for is a warning', () => {
+    expect(after(() => {}).filter((p) => p.includes('compensates'))).toEqual([]);
+    expect(after((d) => { const s = d.stages[1]!.steps; [s[0], s[1]] = [s[1]!, s[0]!]; }).filter((p) => p.includes('compensates')))
+      .toEqual(['warning - formula[1].adjust.compensates: Lactose monohydrate is weighed (Granulation, step 1) before Examplol (Granulation, step 2), whose adjusted quantity it makes up for: weigh it after that line']);
+  });
+
   it('a limit the library refuses is an error', () => {
     expect(after((d) => { step(d, 'granulation', 'granulate').settings.endPointLimit = { low: '12.0', high: '8.0', unit: 'kW' }; }))
       .toEqual(['error - stages[1].steps[3].settings.endPointLimit: The lower limit 12.0 is above the upper limit 8.0']);

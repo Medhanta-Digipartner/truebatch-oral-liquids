@@ -188,6 +188,11 @@ function after(doc: MasterDoc, st: Step, last: StepView, wait: boolean): string 
   return null;
 }
 
+// Results compared as stored: a database returns the keys of a JSON object in its own order.
+const canonical = (x: unknown): unknown => (Array.isArray(x) ? x.map(canonical) : x && typeof x === 'object'
+  ? Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([k, v]) => [k, canonical(v)])) : x);
+const sameResults = (a: unknown, b: unknown) => JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+
 /** Hold times: from the producing stage's last step done (the earliest copy) to the start of the stage that uses it. */
 export function holdTimers(doc: MasterDoc, events: readonly StepEvent[], now: Date): Timer[] {
   const out: Timer[] = [];
@@ -243,14 +248,20 @@ export function openSteps(doc: MasterDoc, events: readonly StepEvent[], now: Dat
           const key = { stage: si, sub, step: ti, round };
           const evs = byKey.get(keyId(key)) ?? [];
           const c = currentValues(evs);
-          const inputChanged = inputChanges(events, c.uses);
+          let inputChanged = inputChanges(events, c.uses);
           // A value entered by hand (a link absent or down) needs a second-person check (owner 15 Nov 2026).
           let { state, needsResign } = stepState(evs, st.checker || handEntered(c.source));
           const leftOut = leftOutBy(doc, st);
           if (leftOut) state = 'not_applicable';
           if (inputChanged.length) {
-            c.results = evaluate(doc, events, key, c.values);
-            if (state === 'done' || state === 'done_awaiting_check' || state === 'checked') [state, needsResign] = ['in_progress', true];
+            // Loop round 1 (30 Nov 2026, Capsules TC260012): an input signed again with the same figure (a compensating
+            // filler's target unchanged) changes nothing here: the step is not reopened.
+            const again = evaluate(doc, events, key, c.values);
+            if (sameResults(again, c.results)) inputChanged = [];
+            else {
+              c.results = again;
+              if (state === 'done' || state === 'done_awaiting_check' || state === 'checked') [state, needsResign] = ['in_progress', true];
+            }
           }
           const notYet = notYetOf(st, round, c.results);
           last = { key, id: keyId(key), stageKey: s.key, stepKey: st.key, state: state === 'waiting' && gate === null ? 'open' : state, needsResign,

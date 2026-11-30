@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   currentValues, doneProblems, evaluate, openSteps, parseKey, refusal, stepLabel, stepState, stepTitle, timers,
-  type Action, type State, type StepEvent,
+  type Action, type State, type StepEvent, type Value,
 } from '../shared/engine/index.js';
 import { at, ev, fail, pass, reading, small, tablet } from './engine-fixture.js';
 // The shared test master is built from test-only blocks (test/test-blocks.ts).
@@ -349,6 +349,29 @@ describe('corrections reach the steps that used the value', () => {
   ])('TL-06 %s → coating %s, sign again %s, %d input change(s)', (_what, events, state, resign, changes) => {
     const v = coatView(events);
     expect([v.state, v.needsResign, v.inputChanged.length]).toEqual([state, resign, changes]);
+  });
+
+  it('loop round 1: an input corrected to the same figure (the worked-out result unchanged) does not reopen the step', () => {
+    const same = [...coated, ev('corrected', '2.1.0.1', { person: 4, payload: { values: weights('250.0'), results: evaluate(doc, coated, compress, weights('250.0')), reason: 'Signed again' } })];
+    expect(coatView(same)).toMatchObject({ state: 'done', needsResign: false, inputChanged: [] });
+  });
+
+  it('loop round 1 (Capsules TC260012): the compensating filler is not signed again when the API, signed later, keeps the target it used', () => {
+    const d = tablet();
+    const certificate = { assay: { value: '99.0', unit: '%' }, lod: { value: '0.5', unit: '%' } };
+    const apiKey = { stage: 1, sub: 1, step: 0, round: 1 };
+    const filler = { stage: 1, sub: 1, step: 1, round: 1 };
+    const api1 = ev('value', '1.1.0.1', { payload: { values: certificate, results: evaluate(d, [], apiKey, certificate) } });
+    const used: number[] = [];
+    const worked = evaluate(d, [api1], filler, {}, used);
+    // As stored by the database: the keys of each result in another order.
+    const stored = JSON.parse(JSON.stringify(Object.fromEntries(Object.entries(worked).map(([k, r]) => [k, Object.fromEntries(Object.entries(r).reverse())]))));
+    const filled = [api1, ev('started', '1.1.1.1'), ev('value', '1.1.1.1', { payload: { values: {}, results: stored, uses: used } }), ev('done', '1.1.1.1'), ev('checked', '1.1.1.1', { person: 2 })];
+    const view = (events: StepEvent[]) => openSteps(d, events, at(1000)).steps.find((s) => s.id === '1.1.1.1')!;
+    const apiAgain = (events: StepEvent[], values: Record<string, Value>) => [...events, ev('value', '1.1.0.1', { payload: { values, results: evaluate(d, events, apiKey, values) } })];
+    expect(view(apiAgain(filled, certificate))).toMatchObject({ state: 'checked', needsResign: false, inputChanged: [] });
+    // A real change of the API's target still reopens it.
+    expect(view(apiAgain(filled, { ...certificate, assay: { value: '98.0', unit: '%' } }))).toMatchObject({ state: 'in_progress', needsResign: true });
   });
 
   it('TL-06 the stale step shows the result worked out again (not stored), which input changed and by whom; signing again stores it', () => {
