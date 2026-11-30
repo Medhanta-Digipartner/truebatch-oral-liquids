@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { headline, withoutVerdict } from '../shared/engine/plain.js';
+import { headline, withoutVerdict, workedLine } from '../shared/engine/plain.js';
 import { store, type Stored } from '../shared/engine/values.js';
 import { t17LiquidMakeUp } from '../shared/templates/liquid.js';
 import { c1WithinLimits, c3AllIndividual } from '../shared/templates/series.js';
@@ -60,5 +60,19 @@ describe('rounding on older worked lines', () => {
     expect(withoutVerdict('99.009… % rounded to 1 decimal (as the limit is written) = 99.0 %; limit 97.0 to 100.5 %: within limits'))
       .toBe('99.009… % rounded to 1 decimal (as the limit is written) = 99.0 %; limit 97.0 to 100.5 %');
     expect(withoutVerdict('4,920 packs rounded to 0 decimals = 4,920 packs')).toBe('4,920 packs');
+  });
+});
+
+describe('workedLine (loop round 2, TL260012)', () => {
+  it('a weighing target\'s worked line ends with the figure it is weighed to: "= 0.02000 kg" under "Target quantity: 0.02000 kg"', () => {
+    const target = { ok: true, value: '0.02', unit: 'kg', shown: '1.000 mg/mL × 20 L = 0.020 kg', toWeigh: '0.02000' } as unknown as Stored;
+    expect(workedLine(target)).toBe('1.000 mg/mL × 20 L = 0.02000 kg');
+    expect(headline(target)).toBe('0.02000 kg');
+    // Several parts: only the end; a figure that is not the same number is left as it is.
+    const api = { ok: true, value: '0.10090', unit: 'kg', shown: '5.000 mg/mL × 20 L = 0.100 kg; then 0.100 kg × 100 ÷ 99.101 % = 0.1009 kg', toWeigh: '0.1009' } as unknown as Stored;
+    expect(workedLine(api)).toBe(api.ok ? api.shown : '');
+    expect(workedLine({ ok: true, value: '2.5', unit: 'kg', shown: 'x = 2.6 kg', toWeigh: '2.500' } as unknown as Stored)).toBe('x = 2.6 kg');
+    // Not a weighing target: as it is.
+    expect(workedLine({ ok: true, value: '0.02', unit: 'kg', shown: '1.000 mg/mL × 20 L = 0.020 kg' } as unknown as Stored)).toBe('1.000 mg/mL × 20 L = 0.020 kg');
   });
 });

@@ -120,6 +120,8 @@ export async function pullBulk(app: FastifyInstance, doc: MasterDoc, block: Bloc
     out.values.readyAt = b.readyAt; out.values.holdHours = b.holdHours;
     out.sources.readyAt = out.sources.holdHours = { ...source, shown: `${source.shown}, ready ${b.readyAt}, hold ${b.holdHours} h` };
   }
+  // Loop round 2 (30 Nov 2026): the holding tank the bulk waits in, as its batch record names it.
+  if (b.holdingTank && block.fields.some((x) => x.name === 'tank')) { out.values.tank = b.holdingTank; out.sources.tank = { ...source, shown: `${source.shown}, in holding tank ${b.holdingTank}` }; }
   const quantity = block.fields.find((x) => x.name === 'quantity');
   if (b.goodQuantity && quantity) {
     const unit = quantity.unit!;

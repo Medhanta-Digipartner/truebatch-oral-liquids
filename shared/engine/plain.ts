@@ -45,6 +45,18 @@ export function headline(r: Stored): string | null {
   return ends.find((e) => e !== undefined && sameNumber(e, r.value)) ?? ends[0] ?? `${r.value} ${r.unit}`;
 }
 
+/**
+ * A result's worked line, its end written as the result is used (loop round 2, 30 Nov 2026, TL260012: "1.000 mg/mL × 20 L
+ * = 0.020 kg" under "Target quantity: 0.02000 kg"): a weighing target ends with the figure it is weighed to (toWeigh), when
+ * that is the same number. Display only.
+ */
+export function workedLine(r: Stored): string {
+  if (!r.ok || typeof r.toWeigh !== 'string') return r.ok ? r.shown : '';
+  const toWeigh = r.toWeigh;
+  return r.shown.replace(/=\s*(-?\d[\d,]*(?:\.\d+)?)(\s+\S+)?\s*$/, (m, fig: string, unit: string | undefined) =>
+    ((unit ?? '').trim() === r.unit && fig !== toWeigh && sameNumber(fig, toWeigh) ? `= ${toWeigh} ${r.unit}` : m));
+}
+
 /** A difference as written, with its sign; a difference that rounds to zero has none ("0.0", not "-0.0"). */
 export const signed = (f: string): string => (Number(f) === 0 ? f.replace(/^[+-]/, '') : /^[+-]/.test(f) ? f : `+${f}`);
 

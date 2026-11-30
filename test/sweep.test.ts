@@ -59,7 +59,7 @@ const SETTINGS: Record<string, Step['settings']> = {
   'liquid-fill-unit': { container: 'sachet', fillUnit: 'g', meanLimit: { low: '0.9', high: '1.1', unit: 'g' }, eachLimit: { low: '0.8', high: '1.2', unit: 'g' } },
   'powder-fill': { meanLimit: { low: '0.9', high: '1.1', unit: 'g' }, eachLimit: { low: '0.8', high: '1.2', unit: 'g' }, humidityLimit: { high: '40', unit: '%RH' } },
   'powder-fill-sachet': { meanLimit: { low: '0.9', high: '1.1', unit: 'g' }, eachLimit: { low: '0.8', high: '1.2', unit: 'g' }, humidityLimit: { high: '40', unit: '%RH' } },
-  'cap-check': { defectLimit: { high: '0', unit: 'units' }, torqueLimit: { low: '0.5', high: '2', unit: 'N·cm' } },
+  'cap-check': { defectLimit: { high: '0', unit: 'units' }, torqueLimit: { low: '0.5', high: '2', unit: 'N·cm' }, sample: '10' },
   coat: { coreWeight: '250.0 mg', gainLimit: pct('2.8', '3.2') },
   'spray-coat': { coreWeight: '250.0 mg', base: 'start', gainLimit: pct('2.8', '3.2'), inletLimit: { low: '50', high: '70', unit: '°C' },
     bedLimit: { low: '35', high: '45', unit: '°C' }, sprayRateLimit: { low: '50', high: '150', unit: 'g/min' } },

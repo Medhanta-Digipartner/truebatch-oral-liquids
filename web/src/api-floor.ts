@@ -242,7 +242,7 @@ export function useServerNow(serverNow: string | undefined): number {
 }
 
 /** A result's headline (shared/engine/plain.ts, as the PDF). */
-export { headline, plainLine, withoutVerdict } from '../../shared/engine/plain.js';
+export { headline, plainLine, withoutVerdict, workedLine } from '../../shared/engine/plain.js';
 export function tone(r: Stored | undefined): 'ok' | 'bad' | 'warn' | null {
   if (!r) return null;
   if (!r.ok) return 'warn';

@@ -20,7 +20,7 @@ import { Dec } from '../../shared/templates/index.js';
 import {
   ACTIONS, BATCH_ACTIONS, NOTE_ACTIONS, NOTE_EVENTS, CERTIFICATE, DEVIATION_DONE, LINK_OF, bulkRefusal, MATERIAL_USE, batchRefusal, filedKey, inLotUnit, issuedLots, bulkLeft, lotPickOrder, returnProblems, returnsOf, usedQuantity, usesOfLot, takenFromMms, stepLabel, stepPlace, stepTitle, handFields, isHand, batchView, doneProblems, limitedMissing, evaluate, lateItems, openSteps, parseKey, readValue, refusal, review, timers,
   trainingCheck, trainingTyped, undoRefusal, outOfLimitsChange, fieldLabel, coaText, resultText, inProcessText, isPick, keyId, labRequestId, labAsked, labTests, ipcCodes, currentValues, endsTheRounds, requestRound, type Training,
-  anotherClearance, clearsRoom, roomLines, roomNotCleared, roomOfValue,
+  anotherClearance, askedFields, clearsRoom, roomLines, roomNotCleared, roomOfValue,
   type Action, type BatchAction, type BatchEvent, type BulkChecked, type BulkDeviation, type BulkIssue, type BulkDeviations, type DeviationStatus, type LinkState, type Source, type StageView, type Stored, type StepEvent, type StepKey, type StepView, type Timer, type Value,
   lineQuantity,
 } from '../../shared/engine/index.js';
@@ -317,7 +317,8 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
   }
   // 2. everything typed, with the questions of what is now entered by hand
   const sources = { ...current.source, ...source };
-  const fields = [...block.fields, ...handFields(block.fields, sources)];
+  // Only the fields the step asks (askedFields): a cap check's closure is the packing master's, never recorded here.
+  const fields = [...askedFields(doc, block), ...handFields(block.fields, sources)];
   const lot = block.fields.find((f) => f.kind === 'lot');
   for (const [name, x] of Object.entries(raw)) {
     const f = fields.find((y) => y.name === name);

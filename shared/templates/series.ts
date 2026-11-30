@@ -249,9 +249,14 @@ export function noFurtherChange(previous: Q | ResultValue, current: Q | ResultVa
 export interface C2Input {
   /** The readings recorded (only their number matters), or the count itself: as text, or as a counted value (e.g. "4 units"). */
   readonly readings: readonly unknown[] | string | { readonly value: string; readonly unit?: string };
-  readonly required: string;
+  /** The count asked; 'at least' without it: at least 1 (loop round 2: a check of no units is no check). */
+  readonly required?: string;
   /** exactly (default) or at least. */
   readonly mode?: 'exactly' | 'at least';
+  /** What the count is, in the worked line (default "readings recorded"), e.g. "bottles checked". */
+  readonly noun?: string;
+  /** A count short of the required is refused (counted again before the step is signed), not a failed check. */
+  readonly refuseShort?: boolean;
 }
 
 /** C2 Count of readings: the number of readings is what the step asks (e.g. 20 tablets). */
@@ -259,11 +264,13 @@ export function c2Count(i: C2Input): Outcome {
   return run(() => {
     const n = typeof i.readings === 'string' ? parse(i.readings, 'The count').v
       : Array.isArray(i.readings) ? new Dec(i.readings.length) : parse((i.readings as { value: string }).value, 'The count').v;
-    const req = parse(i.required, 'The required count').v;
-    if (!n.isInteger() || !req.isInteger() || req.isNegative()) refuse('Counts must be whole numbers');
     const mode = i.mode ?? 'exactly';
+    if (i.required === undefined && mode !== 'at least') refuse('The required count is missing');
+    const req = i.required === undefined ? new Dec(1) : parse(i.required, 'The required count').v;
+    if (!n.isInteger() || !req.isInteger() || req.isNegative()) refuse('Counts must be whole numbers');
     const pass = mode === 'exactly' ? n.eq(req) : n.gte(req);
-    const shown = `${n.toString()} readings recorded; ${mode} ${req.toString()} required: ${pass ? 'right number' : 'WRONG NUMBER'}`;
+    if (!pass && i.refuseShort) refuse(`${n.toString()} ${i.noun ?? 'readings recorded'}: ${mode} ${req.toString()} required`);
+    const shown = `${n.toString()} ${i.noun ?? 'readings recorded'}; ${mode} ${req.toString()} required: ${pass ? 'right number' : 'WRONG NUMBER'}`;
     const check: Check = { pass, level: pass ? 'pass' : 'fail', rounded: n.toString(), shown };
     return { ok: true, value: n, unit: 'units', check, shown };
   });

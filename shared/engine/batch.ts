@@ -43,11 +43,27 @@ export function stepTitle(doc: MasterDoc, st: Step): string {
   const what = line ? m?.name : typeof st.settings.what === 'string' ? st.settings.what : undefined;
   // A pack without a leaflet has its cartons checked, not a leaflet (owner, 17 Nov 2026).
   if (block?.id === 'carton-check' && doc.pack && !doc.pack.materials.some((x) => x.kind === 'leaflet')) return 'Carton check';
+  // Loop round 2 (30 Nov 2026): the closures are checked against the packing master's closure, named with the step.
+  if (block?.id === 'cap-check' && doc.pack) return `${block.name}: ${closureText(doc.pack)}`;
   return [block?.name ?? st.key, what].filter(Boolean).join(': ');
 }
-/** The fields a step asks for: a pack without a leaflet is not asked about a leaflet. */
+/** The pack's closure in words, with its packing material when the master names one: "child-resistant cap (PKG-CAP-25CR)". */
+export function closureText(pack: NonNullable<MasterDoc['pack']>): string {
+  const m = pack.materials.find((x) => x.kind === 'closure');
+  return `${pack.closure}${m ? ` (${m.code})` : ''}`;
+}
+/**
+ * The fields a step asks for: a pack without a leaflet is not asked about a leaflet. Loop round 2 (30 Nov 2026,
+ * TLP260008): the closure of a cap check is the packing master's, never picked; its child-resistant check is required
+ * for a child-resistant closure and not asked for another one.
+ */
 export function askedFields(doc: MasterDoc, block: Block): Block['fields'] {
-  if (block.id !== 'carton-check' || !doc.pack) return block.fields;
+  if (!doc.pack) return block.fields;
+  if (block.id === 'cap-check') {
+    const cr = doc.pack.closure.startsWith('child-resistant');
+    return block.fields.filter((f) => f.name !== 'closure' && (f.name !== 'crc' || cr)).map((f) => (f.name === 'crc' ? { ...f, optional: false } : f));
+  }
+  if (block.id !== 'carton-check') return block.fields;
   const has = (kind: string) => doc.pack!.materials.some((x) => x.kind === kind);
   return block.fields.filter((f) => (f.name !== 'leaflet' || has('leaflet')) && (f.name !== 'device' || has('measuring device')));
 }
@@ -308,7 +324,7 @@ export function doneProblems(doc: MasterDoc, all: StepView, now: Date): string[]
   const block = st && findBlock(st.block);
   if (!st || !block) return ['This step has no block'];
   const p: string[] = [];
-  for (const f of [...block.fields, ...handFields(block.fields, v.source)]) if (!f.optional && v.values[f.name] === undefined) p.push(`${f.label} is not recorded`);
+  for (const f of [...askedFields(doc, block), ...handFields(block.fields, v.source)]) if (!f.optional && v.values[f.name] === undefined) p.push(`${f.label} is not recorded`);
   for (const label of limitedMissing(doc, v)) p.push(`${label} is not recorded: the master sets its limits`);
   for (const r of Object.values(v.results)) if (!r.ok) p.push(r.message);
   // A value of the lot (its label date, "released", a certificate value) recorded before the step's current lot is the

@@ -36,7 +36,7 @@ beforeAll(async () => {
       -- rots. good_quantity and good_unit are added later (a view without them reads as null: the bulk issued is typed).
       create table ${TB}.batch_fact_v1 (batch_id uuid, batch_number text, product_code text, strength text, mbr_version_id uuid, family_code text, record_kind text,
         status text, issued_at timestamptz, completed_at timestamptz, released boolean, read_at timestamptz default now(), data_as_of timestamptz default now(), manufactured_on date,
-        bulk_ready_at timestamptz, bulk_hold_hours numeric);
+        bulk_ready_at timestamptz, bulk_hold_hours numeric, holding_tank text);
       -- TrueBatch Oral Liquids' deviation_note_v1 and DIVE's deviation_v1 (in the same fake schema): the bulk
       -- batch's open deviations block packing release (whole-suite run, S24).
       create table ${TB}.deviation_note_v1 (note_id bigint, source_ref text, batch_number text, product_code text, step text, note text, reference text, status text,
@@ -50,7 +50,8 @@ beforeAll(async () => {
         ('TL260002', 'PRD-001', 'PROCESSING', 'QC_APPROVED', '2026-11-05 06:00+00', false, '2026-11-05', now() - interval '1 day', 720),
         ('TL260003', 'PRD-002', 'PROCESSING', 'RELEASED', '2026-11-04 06:00+00', true, '2026-11-04', now() - interval '1 day', 720),
         ('TL260004', 'PRD-001', 'PROCESSING', 'RELEASED', '2026-11-06 06:00+00', true, '2026-11-06', now() - interval '1 day', 720),
-        ('TL260005', 'PRD-001', 'PROCESSING', 'RELEASED', '2026-11-07 06:00+00', true, null, null, null);`);
+        ('TL260005', 'PRD-001', 'PROCESSING', 'RELEASED', '2026-11-07 06:00+00', true, null, null, null);
+      update ${TB}.batch_fact_v1 set holding_tank = 'HT-01' where batch_number = 'TL260001';`);
     provider = connect(TEST_DATABASE_URL, { role: PACKING_APP_ROLE, link: true });
     return links({ truebatch_liquids: provider, deviations: provider }, { truebatch_liquids: TB, deviations: TB });
   }, PACKING);
@@ -134,7 +135,8 @@ describe('a packing batch from a released bulk batch', () => {
     expect(res.json()).toMatchObject({ batchNo: expect.stringMatching(/^TLP\d{6}$/) });
     first = (res.json() as { id: number }).id;
     const s = (await get(first)).steps[0]!;
-    expect(s).toMatchObject({ state: 'in_progress', values: { bulk: 'TL260001', mfgDate: '2026-11-03', line: { code: 'FL-01' }, quantity: { value: '615', unit: 'L' }, holdHours: '720',
+    // Loop round 2 (30 Nov 2026): the holding tank the bulk waits in comes with it (batch_fact_v1.holding_tank).
+    expect(s).toMatchObject({ state: 'in_progress', values: { bulk: 'TL260001', mfgDate: '2026-11-03', line: { code: 'FL-01' }, quantity: { value: '615', unit: 'L' }, holdHours: '720', tank: 'HT-01',
       readyAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/) },
     source: { bulk: { from: 'truebatch_liquids' }, mfgDate: { from: 'truebatch_liquids' }, readyAt: { from: 'truebatch_liquids' }, holdHours: { from: 'truebatch_liquids' } } });
     expect(s.results.expiry).toMatchObject({ ok: true, shown: expect.stringContaining('expiry 10/2028') });
@@ -283,7 +285,17 @@ describe('a packing batch from a released bulk batch', () => {
     const fill = await step('1.1.3.1', { machine: 'fm-1', ...handLabels('machine', 'machine'), round: 'end', checkedAt: 'now', fills: Array(10).fill('76.9'), counter: '10000', filling: 'finished' });
     expect(fill.values).toMatchObject({ fills: Array(10).fill({ value: '76.9', unit: 'g' }), counter: { value: '10000', unit: 'units' } });
     expect([fill.results.mean, fill.results.each, fill.results.holdCheck]).toMatchObject([{ check: { pass: true } }, { check: { pass: true } }, { check: { pass: true } }]);
-    await step('1.1.4.1', { capper: 'cp-1', ...handLabels('capper', 'machine'), closure: 'child-resistant cap', checked: '20', defects: '0', seated: 'yes', crc: 'yes', capping: 'finished' });
+    // Loop round 2 (30 Nov 2026, TLP260008): the closure is the packing master's (not picked here); the child-resistant check
+    // is required for its child-resistant cap; no bottle checked is refused (at least 1, or the master's sample size).
+    expect((await as('op1', 'POST', `/api/batches/${id}/steps/1.1.4.1/start`)).statusCode).toBe(200);
+    const cap = async (values: Record<string, unknown>) => (await as('op1', 'POST', `/api/batches/${id}/steps/1.1.4.1/record`, { values })).json();
+    expect(await cap({ closure: 'plain screw cap' })).toMatchObject({ problems: ['There is no field closure'] });
+    await cap({ capper: 'cp-1', ...handLabels('capper', 'machine'), checked: '0', defects: '0', seated: 'yes', capping: 'finished' });
+    const capRow = (await get(id)).steps.find((x) => x.id === '1.1.4.1')!;
+    expect(capRow.results.checkedCheck).toEqual({ ok: false, message: '0 bottles checked: at least 1 required' });
+    const refused = (await as('op1', 'POST', `/api/batches/${id}/steps/1.1.4.1/done`, { proof: proofFor('op1'), contentHash: capRow.contentHash })).json();
+    expect(refused.problems).toEqual(expect.arrayContaining(['Child-resistant closure engages is not recorded', '0 bottles checked: at least 1 required']));
+    await step('1.1.4.1', { checked: '20', crc: 'yes' });
     await step('1.1.5.1', { temperature: '25', running: 'finished' });
     const coding = await step('1.1.6.1', { printedBatch: 'TL260001', printedMfg: 'NOV.2026', printedExpiry: 'OCT.2028', printedMrp: 'Rs. 45.00', ...yes('legible', 'packingDone') });
     expect(coding.results.expiryCheck).toMatchObject({ check: { pass: true } });
@@ -427,9 +439,11 @@ describe('a packing batch from a released bulk batch', () => {
     const eq = await t.owner.unsafe(`select equipment_code, equipment_type, room_code, step, step_name, ended_at is not null as ended from ${t.schema}_report.equipment_use_v1 where batch_number = $1 order by equipment_code`, [batchNo]);
     expect(eq).toEqual([
       { equipment_code: 'AR-01', equipment_type: 'air jet rinser', room_code: 'PK-01', step: 'filling/wash', step_name: 'Filling and packing › Wash or air-rinse the containers: bottles', ended: true },
-      { equipment_code: 'CP-01', equipment_type: 'capping machine', room_code: 'PK-01', step: 'filling/capping', step_name: 'Filling and packing › Cap and check the closures', ended: true },
+      { equipment_code: 'CP-01', equipment_type: 'capping machine', room_code: 'PK-01', step: 'filling/capping', step_name: 'Filling and packing › Cap and check the closures: child-resistant cap (PM-202)', ended: true },
       { equipment_code: 'FL-01', equipment_type: 'filling line', room_code: 'PK-01', step: 'filling/clearance', step_name: 'Filling and packing', ended: true },
-      { equipment_code: 'FM-01', equipment_type: 'filling machine', room_code: 'PK-01', step: 'filling/fill', step_name: 'Filling and packing › Fill bottles with periodic fill checks', ended: true }]);
+      { equipment_code: 'FM-01', equipment_type: 'filling machine', room_code: 'PK-01', step: 'filling/fill', step_name: 'Filling and packing › Fill bottles with periodic fill checks', ended: true },
+      // Loop round 2 (30 Nov 2026): the holding tank the bulk was filled from, until the filling stage closed (the Logbook's D-88).
+      { equipment_code: 'HT-01', equipment_type: 'tank', room_code: null, step: 'issue/bulk', step_name: 'Filling the bulk TL260001 from the holding tank', ended: true }]);
     // Whole-suite run, S17: the use starts when the line was recorded on the line clearance, not when that step started.
     const [use] = await t.owner.unsafe(`select started_at from ${t.schema}_report.equipment_use_v1 where batch_number = $1 and equipment_code = 'FL-01'`, [batchNo]);
     const [rec] = await t.owner<{ at: Date }[]>`select min(at) as at from step_events where batch_id = ${id} and stage = 1 and sub = 1 and step = 0 and kind = 'value'`;
