@@ -72,6 +72,7 @@ const SETTINGS: Record<string, Step['settings']> = {
   'liquid-finished-goods': { yieldLimit: pct('98.0', '100.5'), accountabilityLimit: pct('99.5', '100.5') },
   'powder-finished-goods': { yieldLimit: pct('98.0', '100.5'), accountabilityLimit: pct('99.5', '100.5') },
   'printed-reconciliation': { material: { formula: 'foil' }, unit: 'm', issued: '100 m' },
+  'pack-material-return': { material: { formula: 'pvc' }, unit: 'm', issued: '100 m' },
   'serial-reconciliation': { received: '1000 nos' },
 };
 

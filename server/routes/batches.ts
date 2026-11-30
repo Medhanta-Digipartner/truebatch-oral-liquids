@@ -623,7 +623,9 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
         // Approval will refuse a version with errors; until that workflow exists, issuing checks it too.
         // A version approved before its stages had to name their rooms (TL-11) still issues: its stages allow any room.
         // So does one approved before it had to name its dispensing rooms: its balances are those of the Dispensing area.
-        const errors = masterChecks(v.doc).filter((p) => blocking(p) && !(p.rule === 'TL-11' && (p.path.endsWith('.roomTypes') || p.path === 'header.dispensingRooms')));
+        const errors = masterChecks(v.doc).filter((p) => blocking(p) && !(p.rule === 'TL-11' && (p.path.endsWith('.roomTypes') || p.path === 'header.dispensingRooms'))
+          // So does a packing version approved before an unprinted material had to be counted back (loop round 2): its issue stays all used.
+          && !(p.rule === 'TL-P6' && p.message.includes('has no count-back step')));
         if (errors.length) throw new StepError(409, 'master_has_errors', errors.map((p) => `${p.path}: ${p.message}`));
         const atIssue = findBlock(v.doc.stages[0]?.steps[0]?.block ?? { id: '', version: 0 })?.atIssue;
         const facts = atIssue ? await issueValues(app, tx, v.doc, b.data.values, (await tx<{ now: Date }[]>`select now() as now`)[0]!.now) : null;

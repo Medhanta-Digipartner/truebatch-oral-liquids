@@ -93,6 +93,24 @@ describe('the requirement and the weighings, worked out in the engine', () => {
     expect(targetReason(d, d.stages[1]!.steps[0]!, false, true)).toBe("lot not picked yet in the batch record (target depends on the lot's content)");
   });
 
+  it('loop round 2 (1 Dec 2026): weights at the balance readability MMS publishes; the check of the net shows the net as its own line wrote it', () => {
+    // A 0.01 g balance in g, for a step in kg: 330.66 g − 250.00 g = 80.66 g is 0.08066 kg (not "0.0807 kg", "0.3306… kg").
+    const g = taken([row({ gross: '330.6600', tare: '250.0000', net: '80.6600', unit: 'g', readability: '0.0100' })], pvp, 'kg', null);
+    expect(g).toMatchObject({ ok: true, value: { gross: '0.33066', tare: '0.25000', net: '0.08066', unit: 'kg' } });
+    expect(g.ok && g.value.shown).toMatch(/^MMS dispensing, lot PVP-1, 1 weighing \(net 0\.08066 kg\): container 1: gross 330\.66 − tare 250\.00 = net 80\.66 g on BAL-01/);
+    // A 0.001 kg balance: MMS's 4 decimals are shown at the balance's 3.
+    const kg = taken([row({ gross: '12.5000', tare: '0.5000', net: '12.0000', readability: '0.0010' })], pvp, 'kg', null);
+    expect(kg.ok && kg.value.shown).toContain('gross 12.500 − tare 0.500 = net 12.000 kg');
+    const d = tablet();
+    const at = (gross: string, tare: string) => evaluate(d, [ev('started', '0.1.0.1')], { stage: 0, sub: 1, step: 0, round: 1 },
+      { gross: { value: gross, unit: 'kg' }, tare: { value: tare, unit: 'kg' } });
+    const small = at('0.33066', '0.25000');
+    expect(small.net).toMatchObject({ shown: '0.33066 kg − 0.25000 kg = 0.08066 kg' });
+    expect(small.netCheck).toMatchObject({ shown: expect.stringMatching(/^0\.08066 kg is /) });
+    // TA260009: "12.0000 kg is 0.0 % from 12.000 kg": the net is checked as its line wrote it.
+    expect(at('12.500', '0.500').netCheck).toMatchObject({ shown: expect.stringMatching(/^12\.000 kg is /) });
+  });
+
   it('units convert exactly within a kind, never across kinds', () => {
     expect([inUnit('1500', 'g', 'kg')?.toString(), inUnit('0.25', 'kg', 'g')?.toString(), inUnit('750', 'mg', 'g')?.toString(), inUnit('0.0001', 'g', 'mg')?.toString()])
       .toEqual(['1.5', '250', '0.75', '0.1']);
@@ -102,8 +120,8 @@ describe('the requirement and the weighings, worked out in the engine', () => {
   it('the weighings of a line are summed in the step\'s unit (g as kg exactly); a cancelled one counts for nothing', () => {
     const t = taken([row({}), row({ dispenseId: 'd2', containerNo: 2, gross: '500', tare: '100', net: '400', unit: 'g' }), row({ dispenseId: 'd3', containerNo: 3, status: 'cancelled' })], pvp, 'kg', null);
     expect(t).toMatchObject({ ok: true, value: { lot: 'PVP-1', balanceCode: 'BAL-01', gross: '1.200', tare: '0.200', net: '1.000', unit: 'kg', ref: 'd1,d2', balances: [{ code: 'BAL-01', most: '0.6' }] } });
-    expect(t.ok && t.value.shown).toBe('MMS dispensing, lot PVP-1, 2 weighings (net 1 kg): container 1: gross 0.700 − tare 0.100 = net 0.600 kg on BAL-01 (S/N SN-77), booth BTH-1, '
-      + 'weighed by OP ONE at 2026-11-29 10:00, verified by OP TWO; container 2: gross 500 − tare 100 = net 400 g on BAL-01 (S/N SN-77), booth BTH-1, weighed by OP ONE at 2026-11-29 10:00, verified by OP TWO');
+    expect(t.ok && t.value.shown).toBe('MMS dispensing, lot PVP-1, 2 weighings (net 1.000 kg): container 1: gross 0.700 − tare 0.100 = net 0.600 kg on BAL-01 (S/N SN-77), booth BTH-1, '
+      + 'weighed by OP ONE at 2026-11-29 10:00, verified by OP TWO; container 2: gross 500.00 − tare 100.00 = net 400.00 g on BAL-01 (S/N SN-77), booth BTH-1, weighed by OP ONE at 2026-11-29 10:00, verified by OP TWO');
   });
 
   it('a weighing outside tolerance or typed in MMS carries QA\'s decision there', () => {
@@ -325,7 +343,7 @@ describe('the weighing step takes MMS\'s weighings (link on)', () => {
     expect(s.source.lot).toMatchObject({ from: 'mms' });
     expect(s.source.balance).toMatchObject({ from: 'logbook' });
     expect(s.source.gross).toMatchObject({ from: 'mms' });
-    expect(s.source.gross!.shown).toMatch(/^MMS dispensing, lot PVP-1, 2 weighings \(net 1 kg\): container 1: gross 0\.700 − tare 0\.100 = net 0\.600 kg on BAL-01 \(S\/N SN-BAL-01\)/);
+    expect(s.source.gross!.shown).toMatch(/^MMS dispensing, lot PVP-1, 2 weighings \(net 1\.000 kg\): container 1: gross 0\.700 − tare 0\.100 = net 0\.600 kg on BAL-01 \(S\/N SN-BAL-01\)/);
     // Pulled: never typed over.
     expect(await problems(record(b.id, '0.1.0.1', { gross: '1.300' }))).toEqual(['Gross weight comes from MMS dispensing: weigh in MMS, then take it from MMS here.']);
     // MMS weighs one more container after the weights were taken: the step is not signed until they are taken again.

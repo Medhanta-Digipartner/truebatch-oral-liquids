@@ -64,8 +64,10 @@ export function packingChecks(doc: MasterDoc): Problem[] {
     if (!issue) error(`pack.materials[${i}]`, `${m.name} has no issue step`, 'TL-P4');
     else if (setup && pos(issue) > pos(setup)) error(issue.path, `${m.name} is issued after the line set-up`, 'TL-P4');
     if (m.printed && !of('printed-reconciliation').some((x) => material(x) === m.key)) error(`pack.materials[${i}]`, `The printed ${m.name} has no reconciliation step`, 'TL-P6');
+    // Loop round 2 (1 Dec 2026): what is left of a material that is not printed is counted back, so MMS books only what was used.
+    if (!m.printed && !of('pack-material-return').some((x) => material(x) === m.key)) error(`pack.materials[${i}]`, `${m.name} has no count-back step: what is left unused goes back to stores, so MMS books only what was used`, 'TL-P6');
     // Its steps count in the material's unit (a unit changed after the steps were added left them in the old one).
-    for (const x of [...of('pack-material-issue'), ...of('printed-reconciliation')].filter((y) => material(y) === m.key && y.t.settings.unit !== m.unit)) {
+    for (const x of [...of('pack-material-issue'), ...of('printed-reconciliation'), ...of('pack-material-return')].filter((y) => material(y) === m.key && y.t.settings.unit !== m.unit)) {
       error(`${x.path}.settings.unit`, `${m.name} is counted in ${m.unit} in the packing materials, but this step in ${String(x.t.settings.unit)}: make them the same`, 'TL-P4');
     }
   });
@@ -101,7 +103,7 @@ export function packingChecks(doc: MasterDoc): Problem[] {
   const finish = steps.filter((x) => FINISHED.includes(x.t.block.id));
   if (!finish.length) error('stages', 'The finished goods and reconciliation of the bulk step is missing', 'TL-P6');
   if (p.materials.some((m) => m.coded) && !of('destruction').length) error('stages', 'Batch-coded leftovers need the destruction step', 'TL-P6');
-  for (const x of of('printed-reconciliation')) {
+  for (const x of [...of('printed-reconciliation'), ...of('pack-material-return')]) {
     const r = refTo(x, 'issued');
     if (r.at?.t.block.id !== 'pack-material-issue' || r.name !== 'issued' || material(r.at) !== material(x)) error(`${x.path}.settings.issued`, 'The quantity issued comes from the issue step of the same material', 'TL-P6');
   }

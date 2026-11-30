@@ -1,3 +1,4 @@
+import { plantClock } from '../shared/plant-time.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { pdfJson } from './helpers.js';
 import type { FastifyInstance } from 'fastify';
@@ -25,7 +26,7 @@ describe('the engine: a skip ends the wait at once', () => {
     const doc = small([{ steps: [{ minMinutes: 30 }] }]);
     const events = [ev('started', '0.1.0.1', { min: 0 }), ev('value', '0.1.0.1', { min: 1, payload: { values: { reading: { value: '6', unit: '' } }, results: { readingCheck: pass as never } } })];
     const done = (e: StepEvent[]) => doneProblems(doc, openSteps(doc, e, at(6)).steps[0]!, at(6));
-    expect(done(events)).toEqual([`The minimum time is 30 min: the step can be finished from ${at(30).toISOString()}`]);
+    expect(done(events)).toEqual([`The minimum time is 30 min: the step can be finished from ${plantClock(at(30))}`]);
     const skipped = [...events, skip('0.1.0.1', 'min:0.1.0.1', 5)];
     expect(timers(doc, skipped, at(6))).toMatchObject([{ id: 'min:0.1.0.1', state: 'due', at: at(5), skipped: { person: 1, at: at(5) } }]);
     expect(done(skipped)).toEqual([]);

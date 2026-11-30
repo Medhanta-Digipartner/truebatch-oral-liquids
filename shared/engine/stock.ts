@@ -37,7 +37,8 @@ export function usedQuantity(doc: MasterDoc, st: Step, values: Record<string, Va
   if (!isQ(issued)) return null;
   const rec = steps.find((v) => {
     const r = doc.stages[v.key.stage]?.steps[v.key.step];
-    return r?.block.id === 'printed-reconciliation' && material(r) === material(st) && done(v);
+    // Loop round 2 (1 Dec 2026): a material that is not printed is counted back in its own step (pack-material-return).
+    return (r?.block.id === 'printed-reconciliation' || r?.block.id === 'pack-material-return') && material(r) === material(st) && done(v);
   });
   const returned = rec?.values.returned;
   return isQ(returned) && returned.unit === issued.unit ? { value: new Dec(issued.value).minus(returned.value).toString(), unit: issued.unit } : issued;

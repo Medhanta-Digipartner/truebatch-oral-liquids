@@ -96,7 +96,9 @@ describe('the packing master (TL-P1 to TL-P10)', () => {
     const d = packing();
     expect(d.stages[0]!.steps.slice(1).map((t) => stepTitle(d, t))).toEqual(['Issue Amber PET bottle 60 mL (PM-201)', 'Issue Child-resistant cap 25 mm (PM-202)',
       'Issue Measuring cup 10 mL (PM-203)', 'Issue Printed label (PM-204)', 'Issue Carton (PM-205)', 'Issue Leaflet (PM-206)']);
-    expect(stepLabel(d, { stage: 2, sub: 1, step: 1, round: 1 })).toBe('Reconciliation and line clearance › Reconcile Printed label (PM-204)');
+    expect(stepLabel(d, { stage: 2, sub: 1, step: 4, round: 1 })).toBe('Reconciliation and line clearance › Reconcile Printed label (PM-204)');
+    // Loop round 2 (1 Dec 2026): a material that is not printed is counted back.
+    expect(stepLabel(d, { stage: 2, sub: 1, step: 1, round: 1 })).toBe('Reconciliation and line clearance › Count back Amber PET bottle 60 mL (PM-201)');
   });
 
   it('TL-P5 the coding is checked at the start and every N minutes at most, packs are inspected on line, and the camera is challenged with serialisation', () => {
@@ -125,6 +127,15 @@ describe('the packing master (TL-P1 to TL-P10)', () => {
     const inEnd = packing();
     inEnd.stages[2]!.steps.unshift(inEnd.stages[1]!.steps.pop()!);
     expect(errors(inEnd, 'TL-P6')).toEqual(['Carton and leaflet check runs alongside the line: put it in a stage before the finished goods']);
+  });
+
+  it('TL-P6 loop round 2 (1 Dec 2026): a material that is not printed is counted back, so MMS books only what was used', () => {
+    expect(errors(packing(), 'TL-P6')).toEqual([]);
+    const d = packing();
+    const noBack = { ...d, stages: d.stages.map((s) => ({ ...s, steps: s.steps.filter((t) => t.key !== 'return-bottle') })) };
+    expect(errors(noBack, 'TL-P6')).toEqual(['Amber PET bottle 60 mL has no count-back step: what is left unused goes back to stores, so MMS books only what was used']);
+    const back = where(packing(), 'pack-material-return');
+    expect(back.st.settings).toMatchObject({ material: { formula: 'bottle' }, unit: 'units', issued: { ref: 'issue/issue-bottle/issued' } });
   });
 
   it('TL-P9 a pack for India domestic carries its MRP; an export pack may have none', () => {

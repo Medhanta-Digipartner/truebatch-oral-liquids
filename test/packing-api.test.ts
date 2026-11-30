@@ -304,13 +304,20 @@ describe('a packing batch from a released bulk batch', () => {
     const usedOf = async (lot: string) => (await t.owner.unsafe(`select quantity::text from ${t.schema}_report.material_use_v1 where lot_number = $1
       and batch_number = (select batch_no from batches where id = $2)`, [lot, id]))[0]?.quantity as string | undefined;
     expect(await usedOf('LABEL-1')).toBe('10200');
-    await step('2.1.1.1', { used: '9900', destroyed: '100', returned: '200' });
+    // Loop round 2 (1 Dec 2026): the bottles, caps and cups (not printed) are counted back; MMS books only what was used.
+    expect(await usedOf('BOTTLE-1')).toBe('10200');
+    const back = await step('2.1.1.1', { returned: '150' });
+    expect(back.results.used).toMatchObject({ ok: true, value: '10050' });
+    expect(await usedOf('BOTTLE-1')).toBe('10050');
+    await step('2.1.2.1', { returned: '150' });
+    await step('2.1.3.1', { returned: '0' });
+    await step('2.1.4.1', { used: '9900', destroyed: '100', returned: '200' });
     // Once the reconciliation is signed, what went back to stores uncoded is no longer used (destroyed material is).
     expect(await usedOf('LABEL-1')).toBe('10000');
-    await step('2.1.2.1', { used: '9840', destroyed: '60', returned: '300' });
-    await step('2.1.3.1', { used: '9840', destroyed: '0', returned: '360' });
-    await step('2.1.4.1', { what: 'Labels 100, cartons 60', method: 'shredded', destroyed: 'yes' });
-    await step('2.1.5.1', { ...line, ...yes('noLeftover', 'coderCleared', 'leftoversDone') });
+    await step('2.1.5.1', { used: '9840', destroyed: '60', returned: '300' });
+    await step('2.1.6.1', { used: '9840', destroyed: '0', returned: '360' });
+    await step('2.1.7.1', { what: 'Labels 100, cartons 60', method: 'shredded', destroyed: 'yes' });
+    await step('2.1.8.1', { ...line, ...yes('noLeftover', 'coderCleared', 'leftoversDone') });
 
     let b = await get(id, 'sup1');
     expect(b.batch.status).toBe('manufacturing complete');
@@ -437,8 +444,8 @@ describe('a packing batch from a released bulk batch', () => {
     const used = await t.owner.unsafe(`select lot_number, material_code, material_master_id, quantity::text, unit, step, status
       from ${t.schema}_report.material_use_v1 where batch_number = $1 order by lot_number`, [batchNo]);
     // A count in master data's unit (nos). A printed material: issued less returned to stores uncoded (labels 10200 − 200,
-    // cartons 10200 − 300, leaflets 10200 − 360); the bottles, caps and cups, not reconciled, as issued.
-    expect(used).toEqual([['BOTTLE-1', 'PM-201', 'pm-btl', '10200', 'nos', 'issue/issue-bottle'], ['CAP-1', 'PM-202', 'pm-cap', '10200', 'nos', 'issue/issue-cap'],
+    // cartons 10200 − 300, leaflets 10200 − 360); the bottles, caps and cups, not printed, less what was counted back (loop round 2).
+    expect(used).toEqual([['BOTTLE-1', 'PM-201', 'pm-btl', '10050', 'nos', 'issue/issue-bottle'], ['CAP-1', 'PM-202', 'pm-cap', '10050', 'nos', 'issue/issue-cap'],
       ['CARTON-1', 'PM-205', 'pm-ctn', '9900', 'nos', 'issue/issue-carton'], ['CUP-1', 'PM-203', 'pm-cup', '10200', 'nos', 'issue/issue-cup'],
       ['LABEL-1', 'PM-204', 'pm-lbl', '10000', 'nos', 'issue/issue-label'], ['LEAFLET-1', 'PM-206', 'pm-lft', '9840', 'nos', 'issue/issue-leaflet']]
       .map(([lot_number, material_code, material_master_id, quantity, unit, step]) => ({ lot_number, material_code, material_master_id, quantity, unit, step, status: 'dispensed' })));

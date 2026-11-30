@@ -13,7 +13,7 @@ import { checkLimit, type Check, type Limit } from './rounding.js';
 export { Dec };
 
 /** A value with its unit: either "50.300 kg" or { value: "50.300", unit: "kg" }. */
-export type Q = string | { readonly value: string; readonly unit: string };
+export type Q = string | { readonly value: string; readonly unit: string; readonly reading?: boolean };
 
 /** A parsed value: the exact number, its unit and the text as written (for the worked line). */
 export interface Parsed {
@@ -93,7 +93,9 @@ export function parse(q: Q, what: string): Parsed {
   const v = num(valueText, what);
   const unit = findUnit(unitText);
   if (unit === undefined) refuse(`${what}: the unit "${unitText}" is not in the unit list`);
-  const shown = shownNumber(v, unit.symbol, { written: valueText });
+  // A reading recorded in the step (values.ts evaluate marks it) is shown as recorded.
+  const reading = typeof q === 'object' && q !== null && (q as { reading?: unknown }).reading === true;
+  const shown = shownNumber(v, unit.symbol, { written: valueText, reading });
   return { v, unit, text: withUnit(shown, v, unit) };
 }
 
@@ -116,9 +118,11 @@ export function fmt(v: Dec, decimals: number): string {
  * g and mg 3, % 2), and at least 4 significant figures when it is small. It is cut, not rounded, and "…" marks the
  * cut, so a reader who rounds the shown figure gets the same result as the calculation.
  */
-export function shownNumber(v: Dec, unit: string, o: { written?: string; decimals?: number } = {}): string {
+export function shownNumber(v: Dec, unit: string, o: { written?: string; decimals?: number; reading?: boolean } = {}): string {
   const w = o.written?.trim();
-  if (w !== undefined && decimalsOf(w) <= 4) return w;
+  // Loop round 2 (1 Dec 2026): a reading recorded in the step (`reading`) is shown as recorded, to 8 decimals: a weight
+  // read on a 0.01 g balance and kept in kg is 0.33066 kg, not "0.3306…".
+  if (w !== undefined && (decimalsOf(w) <= 4 || (o.reading === true && decimalsOf(w) <= 8))) return w;
   let dp = o.decimals ?? defaultDecimals(unit) + 1;
   if (!v.isZero() && v.abs().lt(1)) dp = Math.max(dp, 3 - Math.floor(Dec.log10(v.abs()).toNumber()));
   const cut = v.toFixed(dp, Dec.ROUND_DOWN);
@@ -210,6 +214,8 @@ export interface ResultValue {
   readonly ok: true;
   readonly value: Dec;
   readonly unit: string;
+  /** Loop round 2 (1 Dec 2026): the figure its own worked line ended with, when that is the value exactly ("12.000"). */
+  readonly written?: string;
 }
 
 export function isResult(x: unknown): x is ResultValue {
@@ -220,7 +226,9 @@ export function isResult(x: unknown): x is ResultValue {
 export function parseAny(x: Q | ResultValue, what: string): Parsed {
   if (isResult(x)) {
     const u = unitOf(x.unit);
-    const n = shownNumber(x.value, u.symbol);
+    // Loop round 2 (1 Dec 2026, "12.0000 kg is 0.0 % from 12.000 kg"): a result checked in the same step is shown as its
+    // own line wrote it (the balance's decimals), not at the unit's display decimals.
+    const n = shownNumber(x.value, u.symbol, x.written !== undefined ? { written: x.written } : {});
     return { v: x.value, unit: u, text: withUnit(n, x.value, u) };
   }
   return parse(x, what);

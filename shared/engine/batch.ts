@@ -9,6 +9,7 @@ import { c1WithinLimits, convert, Dec, findUnit } from '../templates/index.js';
 import { currentValues, sameValue, durationId, durations, evaluate, failed, headerValue, HEADER_WORDS, inputChanges, type Current } from './values.js';
 import { CERTIFICATE, fieldLabel, handEntered, handFields, isHand } from './links.js';
 import { ROOM_CLEARANCE } from './rooms.js';
+import { plantClock } from '../plant-time.js';
 
 export interface StepView extends Current {
   key: StepKey;
@@ -340,7 +341,7 @@ export function doneProblems(doc: MasterDoc, all: StepView, now: Date): string[]
   if (out.length && !noteAfter(v.events, since)) p.push(`Out of limits: ${out.join(', ')}. Add a deviation note first.`);
   const started = earliest(v.events, 'started');
   if (st.minMinutes && started && now < plus(started, st.minMinutes) && !skipOf(v.events, `min:${v.id}`)) {
-    p.push(`The minimum time is ${st.minMinutes} min: the step can be finished from ${plus(started, st.minMinutes).toISOString()}`);
+    p.push(`The minimum time is ${st.minMinutes} min: the step can be finished from ${plantClock(plus(started, st.minMinutes))}`);
   }
   return p;
 }

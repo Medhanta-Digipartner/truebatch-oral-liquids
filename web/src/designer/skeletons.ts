@@ -136,6 +136,9 @@ const packStep = (block: string, key?: string, settings: Record<string, SettingV
 };
 const issueStep = (m: Pack['materials'][number]) => packStep('pack-material-issue', `issue-${m.key}`, { material: { formula: m.key }, unit: m.unit });
 const reconcileStep = (m: Pack['materials'][number]) => packStep('printed-reconciliation', `reconcile-${m.key}`, { material: { formula: m.key }, unit: m.unit, issued: { ref: `issue/issue-${m.key}/issued` } });
+// Loop round 2 (1 Dec 2026): a material that is not printed is counted back at the end.
+const returnStep = (m: Pack['materials'][number]) => packStep('pack-material-return', `return-${m.key}`, { material: { formula: m.key }, unit: m.unit, issued: { ref: `issue/issue-${m.key}/issued` } });
+const endStep = (m: Pack['materials'][number]) => (m.printed ? reconcileStep(m) : returnStep(m));
 const packStage = (key: string, name: string, role: string, steps: Step[], roomTypes: string[] = []): Stage => ({ key, name, kind: 'normal', roomTypes, machineTypes: [], role, uses: [], steps });
 
 export function packingStages(pack: Pack, type?: MasterDoc['header']['type']): Stage[] {
@@ -156,7 +159,7 @@ export function packingStages(pack: Pack, type?: MasterDoc['header']['type']): S
       packStep('online-inspection', 'inspection'), packStep('carton-check', 'cartons'), ...(serial ? [packStep('serial-sample', 'serial-sample')] : [])], ['Packing']),
     packStage('end', 'Reconciliation and line clearance', 'Packing supervisor', [
       packStep(powder ? 'powder-finished-goods' : 'liquid-finished-goods', 'finished', accounted),
-      ...pack.materials.filter((m) => m.printed).map(reconcileStep),
+      ...pack.materials.map(endStep),
       ...(serial ? [packStep('serial-reconciliation', 'serial-reconciliation', { received: { ref: 'filling/serials/received' } })] : []),
       packStep('destruction'), packStep('pack-clearance-after', 'clearance-after')], ['Packing']),
   ];
@@ -164,7 +167,7 @@ export function packingStages(pack: Pack, type?: MasterDoc['header']['type']): S
 
 /** A packing material's new unit, also on its issue and reconciliation steps (their quantities are in it). */
 export function withMaterialUnit(doc: MasterDoc, key: string, unit: string): MasterDoc {
-  const mine = (t: Step) => ['pack-material-issue', 'printed-reconciliation'].includes(t.block.id) && (t.settings.material as { formula?: string } | undefined)?.formula === key;
+  const mine = (t: Step) => ['pack-material-issue', 'printed-reconciliation', 'pack-material-return'].includes(t.block.id) && (t.settings.material as { formula?: string } | undefined)?.formula === key;
   return { ...doc, pack: { ...doc.pack!, materials: doc.pack!.materials.map((m) => (m.key === key ? { ...m, unit: unit as typeof m.unit } : m)) },
     stages: doc.stages.map((s) => ({ ...s, steps: s.steps.map((t) => (mine(t) ? { ...t, settings: { ...t.settings, unit } } : t)) })) };
 }
@@ -177,7 +180,7 @@ export function withMaterialSteps(doc: MasterDoc): MasterDoc {
   if (!p || !first || !last) return doc;
   const names = (s: Stage, block: string) => s.steps.filter((t) => t.block.id === block).map((t) => (t.settings.material as { formula?: string } | undefined)?.formula);
   const issue = p.materials.filter((m) => !names(first, 'pack-material-issue').includes(m.key)).map(issueStep);
-  const recon = p.materials.filter((m) => m.printed && !names(last, 'printed-reconciliation').includes(m.key)).map(reconcileStep);
+  const recon = p.materials.filter((m) => !names(last, m.printed ? 'printed-reconciliation' : 'pack-material-return').includes(m.key)).map(endStep);
   const at = Math.max(0, last.steps.findIndex((t) => t.block.id === 'destruction' || t.block.id === 'pack-clearance-after'));
   const stages = doc.stages.map((s, i) => ({ ...s, steps: [...s.steps] }));
   stages[0]!.steps.push(...issue);

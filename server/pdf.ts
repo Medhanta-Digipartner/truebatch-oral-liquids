@@ -31,7 +31,18 @@ const STAMP = /\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{
  * broken across lines (round 2, 1 Dec 2026: "1 Dec 2026, 01:13" never ends a line with "IST" or the time on the next),
  * wherever it stands: who and when, a weighing's "at …", "Cleaned on …", the footer.
  */
-export function runs(text: string): { text: string; font?: string; noWrap?: boolean }[] {
+/**
+ * Loop round 2 (1 Dec 2026) words of the printed record: a pH as people write it ("pH: 2.3 pH" reads "pH 2.3", "9.0 to
+ * 9.6 pH" reads "pH 9.0 to 9.6"), and a count of one in the singular ("Rejects: closure: 1 unit").
+ */
+export const printWords = (text: string) => text
+  .replace(/(?<![\d.,±] ?)(\d+(?:\.\d+)?) to (\d+(?:\.\d+)?) pH\b/g, 'pH $1 to $2')
+  .replace(/(?<![\d.,±] ?)(-?\d+(?:\.\d+)?) pH\b/g, 'pH $1')
+  .replace(/\bpH: pH /g, 'pH ')
+  .replace(/(?<![\d.,])1 units\b/g, '1 unit');
+
+export function runs(raw: string): { text: string; font?: string; noWrap?: boolean }[] {
+  const text = printWords(raw);
   const out: { text: string; font?: string; noWrap?: boolean }[] = [];
   let at = 0;
   for (const m of text.matchAll(STAMP)) {

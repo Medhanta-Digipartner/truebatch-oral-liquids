@@ -112,7 +112,11 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
       if (!rec?.ok) return notYet('reconciled');
       const shown = withoutVerdict(rec.shown).replace(/\bunits\b/g, unitName('units', r.units?.get(m.materialItemId)));
       return `${shown}: ${checksOf(rec).every(([, c]) => c.pass) ? 'PASS' : 'FAIL'}`;
-    }).join('\n') || (m.printed ? notYet('reconciled') : '—')),
+    }).join('\n') || (m.printed ? notYet('reconciled') : steps.filter((v) => naming(v, m.key, 'pack-material-return')).map((v) => {
+      // Loop round 2 (1 Dec 2026): a material that is not printed is counted back; what was used is issued less returned.
+      const used = v.results.used;
+      return used?.ok ? `Issued − returned = used: ${used.shown.replace(/\bunits\b/g, unitName('units', r.units?.get(m.materialItemId)))}` : notYet('counted back');
+    }).join('\n') || '—')),
   ])));
 
   // The formula, with the lots and the quantities dispensed (the weighing steps that name the line; a device assembly's

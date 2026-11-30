@@ -23,6 +23,14 @@ const exact = (v: Dec | string, unit: string): Q => {
   return { value: d.toFixed(findUnit(unit)?.kind === 'count' && d.isInteger() ? 0 : Math.max(d.decimalPlaces(), 3)), unit };
 };
 const asQ = (r: Stored): Q | undefined => (r.ok ? exact(r.value, r.unit) : undefined);
+/**
+ * Loop round 2 (1 Dec 2026): the figure a result's worked line ends with, when it is the value exactly ("12.500 kg −
+ * 0.500 kg = 12.000 kg" gives "12.000"), so a check of it in the same step shows the same figure.
+ */
+const writtenEnd = (r: Stored): { written?: string } => {
+  const m = r.ok ? /=\s*(-?\d+(?:\.\d+)?)(?:\s+(\S+))?\s*$/.exec(r.shown) : null;
+  return m && r.ok && (m[2] ?? '') === r.unit && new Dec(m[1]!).eq(new Dec(r.value)) ? { written: m[1]! } : {};
+};
 
 /** The checks inside a result that failed (check, rsdCheck, unaccountedCheck ...). */
 export function failed(r: Stored | undefined): boolean {
@@ -323,6 +331,12 @@ export function evaluate(doc: MasterDoc, events: readonly StepEvent[], key: Step
   if (!step || !block) return {};
   const results: Record<string, Stored> = {};
   const inputs: Record<string, unknown> = { ...values };
+  // Loop round 2 (1 Dec 2026): a number recorded in this step is a reading (a balance print, a gauge): its worked lines
+  // show it as recorded (templates/core.ts shownNumber), however many decimals the instrument gives.
+  for (const f of block.fields) {
+    const x = values[f.name];
+    if (f.kind === 'number' && x && typeof x === 'object' && !Array.isArray(x) && 'value' in x && 'unit' in x) inputs[f.name] = { ...x, reading: true };
+  }
   // C1 takes earlier results as results, and shows them at display precision.
   const asResults: Record<string, ResultValue> = {};
   if (key.round > 1 && JSON.stringify(block.calcs).includes('"$prev.')) {
@@ -377,7 +391,7 @@ export function evaluate(doc: MasterDoc, events: readonly StepEvent[], key: Step
     results[c.name] = r;
     const q = asQ(r);
     if (q) inputs[c.name] = q;
-    if (r.ok) asResults[c.name] = { ok: true, value: new Dec(r.value), unit: r.unit };
+    if (r.ok) asResults[c.name] = { ok: true, value: new Dec(r.value), unit: r.unit, ...writtenEnd(r) };
   }
   // Fix 30 Nov 2026: a target a weighing is checked around (C1 with centreDecimals) carries the figure it is weighed to,
   // rounded as the check rounds it (series.ts roundedCentre): shown as the target and published to MMS (dispense.ts requirements).

@@ -1,3 +1,4 @@
+import { plantClock } from '../shared/plant-time.js';
 import { describe, expect, it, vi } from 'vitest';
 import {
   currentValues, doneProblems, evaluate, openSteps, parseKey, refusal, stepLabel, stepState, stepTitle, timers,
@@ -234,7 +235,7 @@ describe('done needs', () => {
 
   it('a minimum time: a 10-minute mix cannot be done earlier', () => {
     const events = [ev('started', '0.1.0.1', { min: 0 }), ev('value', '0.1.0.1', { min: 1, payload: { values: { reading: { value: '6', unit: '' } }, results: { readingCheck: pass as never } } })];
-    expect(view(events, at(9))).toEqual([`The minimum time is 10 min: the step can be finished from ${at(10).toISOString()}`]);
+    expect(view(events, at(9))).toEqual([`The minimum time is 10 min: the step can be finished from ${plantClock(at(10))}`]);
     expect(view(events, at(10))).toEqual([]);
   });
 });

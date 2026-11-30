@@ -116,6 +116,9 @@ export interface Dispense {
   boothCode: string | null; dataAsOf: string | null;
   // Appended by MMS (contract final, 29 Nov 2026): the weight came from a simulated balance; the product the row is for.
   simulated: boolean; product: string | null;
+  // Loop round 2 (1 Dec 2026, appended by MMS): the booth balance's readability in the row's unit (0.01 for a 0.01 g
+  // balance); null from an MMS that does not publish it yet.
+  readability?: string | null;
   // Fix 30 Nov 2026: weighed before the step was last undone ("Undo: weigh another lot"): it never counts, the material
   // goes back to its lot in MMS and the line is weighed again (batch_requirement_v1.undone_at tells MMS). TrueBatch's own.
   beforeUndo?: boolean;
@@ -171,6 +174,19 @@ export interface Taken { lot: string; balanceCode: string; gross: string; tare: 
   balances: { code: string; most: string; unit: string }[] }
 
 const n = (d: Dec, dp = 0) => (d.decimalPlaces() > dp ? d.toString() : d.toFixed(dp));
+/** A readability MMS published ("0.0100"), as a positive number; null when it gave none. */
+const readabilityOf = (r: Pick<Dispense, 'readability'>): Dec | null =>
+  (r.readability && /^\d*\.?\d+$/.test(r.readability.trim()) && new Dec(r.readability.trim()).gt(0) ? new Dec(r.readability.trim()) : null);
+/**
+ * Loop round 2 (1 Dec 2026: "gross 330.6600 − tare 250.0000 = net 80.6600 g" for a 0.01 g balance): a weight MMS wrote
+ * (4 decimals) at its balance's readability, in MMS's unit: 330.66 g; without a published readability, MMS's default
+ * (0.001 kg, 0.01 g). A figure finer than that keeps its own digits.
+ */
+export function mmsFigure(value: string, unit: string, readability: Dec | null): string {
+  if (!/^[+-]?(\d+(\.\d*)?|\.\d+)$/.test(value.trim())) return value;
+  const dp = readability ? readability.decimalPlaces() : unit === 'kg' ? 3 : unit === 'g' ? 2 : 0;
+  return n(new Dec(value.trim()), dp);
+}
 /**
  * The decimals a weight MMS wrote keeps in `to` (loop round 1, 30 Nov 2026: "0.4 kg" was printed for a balance print of
  * 0.400 kg): MMS writes 4 decimals, so its trailing zeros are kept down to the gram (3 decimals of kg, none in g); a
@@ -213,7 +229,10 @@ export function taken(rows: readonly Dispense[], line: { code: string; name: str
   for (const r of live) {
     const g = inUnit(r.gross, r.unit, unit), t = inUnit(r.tare, r.unit, unit), x = inUnit(r.net, r.unit, unit);
     // Loop round 1 (30 Nov 2026): the decimals MMS wrote (its balance's), in this unit: 0.400 kg stays 0.400 kg.
-    for (const v of [r.gross, r.tare, r.net]) dp = Math.max(dp, shownDecimals(v, r.unit, unit));
+    // Loop round 2 (1 Dec 2026): with the balance's readability published, its decimals in this unit (0.01 g is 5 decimals of kg).
+    const read = readabilityOf(r);
+    const inStep = read && inUnit(read.toString(), r.unit, unit);
+    for (const v of [r.gross, r.tare, r.net]) dp = Math.max(dp, inStep && inStep.gt(0) ? inStep.decimalPlaces() : shownDecimals(v, r.unit, unit));
     const no = `MMS weighing ${r.containerNo ?? r.dispenseId}`;
     if (!g || !t || !x) { problems.push(`${no} is in ${r.unit || 'no unit'}, not a weight in ${unit}'s kind.`); continue; }
     if (!new Dec(r.gross).minus(r.tare).eq(new Dec(r.net))) { problems.push(`${no}: gross ${r.gross} − tare ${r.tare} is not its net ${r.net} ${r.unit}.`); continue; }
@@ -230,13 +249,14 @@ export function taken(rows: readonly Dispense[], line: { code: string; name: str
     const qa = r.entry === 'typed_qa_approved' || r.toleranceResult === 'outside_qa_approved'
       ? `; ${[r.entry === 'typed_qa_approved' ? 'typed' : '', r.toleranceResult === 'outside_qa_approved' ? 'outside tolerance' : ''].filter(Boolean).join(' and ')}, approved by QA${r.qaDecidedBy ? ` (${r.qaDecidedBy})` : ''}${r.exceptionReason ? `: ${r.exceptionReason.trim().replace(/[\s.]+$/, '')}` : ''}` : '';
     const sim = r.simulated ? ' (SIMULATED BALANCE, demo)' : '';
-    return `container ${r.containerNo ?? '—'}${sim}: gross ${r.gross} − tare ${r.tare} = net ${r.net} ${r.unit} on ${r.balanceCode}${r.balanceSerial ? ` (S/N ${r.balanceSerial})` : ''}${r.boothCode ? `, booth ${r.boothCode}` : ''}, weighed by ${r.weighedBy ?? '—'}${r.weighedAt ? ` at ${r.weighedAt}` : ''}${r.verifiedBy ? `, verified by ${r.verifiedBy}` : ''}${qa}`;
+    const fig = (x: string) => mmsFigure(x, r.unit, readabilityOf(r));
+    return `container ${r.containerNo ?? '—'}${sim}: gross ${fig(r.gross)} − tare ${fig(r.tare)} = net ${fig(r.net)} ${r.unit} on ${r.balanceCode}${r.balanceSerial ? ` (S/N ${r.balanceSerial})` : ''}${r.boothCode ? `, booth ${r.boothCode}` : ''}, weighed by ${r.weighedBy ?? '—'}${r.weighedAt ? ` at ${r.weighedAt}` : ''}${r.verifiedBy ? `, verified by ${r.verifiedBy}` : ''}${qa}`;
   };
   const asOf = live.map((r) => r.dataAsOf).filter((x): x is string => !!x).sort().at(-1) ?? null;
   return { ok: true, value: {
     lot: sorted[0]!.lotNumber.trim(), balanceCode: sorted[0]!.balanceCode!, gross: n(gross, dp), tare: n(tare, dp), net: n(net, dp), unit, asOf,
     ref: sorted.map((r) => r.dispenseId).join(','),
-    shown: `MMS dispensing, lot ${sorted[0]!.lotNumber.trim()}, ${sorted.length} weighing${sorted.length > 1 ? 's' : ''} (net ${n(net)} ${unit}): ${sorted.map(one).join('; ')}`,
+    shown: `MMS dispensing, lot ${sorted[0]!.lotNumber.trim()}, ${sorted.length} weighing${sorted.length > 1 ? 's' : ''} (net ${n(net, dp)} ${unit}): ${sorted.map(one).join('; ')}`,
     balances: [...most].map(([code, d]) => ({ code, most: n(d), unit })),
   } };
 }
