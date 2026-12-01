@@ -305,7 +305,7 @@ function recordedAdjusted(doc: MasterDoc, events: readonly StepEvent[], here: St
  * order: T11 salt factor, T9 potency (with the lot's assay, water, LOD from this step) or T18 content, T16 overage,
  * or T10 for a filler that compensates other lines. The worked lines are joined.
  */
-export function lineQuantity(doc: MasterDoc, events: readonly StepEvent[], here: StepKey, line: FormulaLine, adjusted: boolean, values: Record<string, Value>, uses: number[] = []): Stored {
+export function lineQuantity(doc: MasterDoc, events: readonly StepEvent[], here: StepKey, line: FormulaLine, adjusted: boolean, values: Record<string, Value>, uses: number[] = [], dp?: number): Stored {
   let q: Outcome<object> = perBatch(line.mg, doc);
   const shown: string[] = [];
   const next = (o: Outcome<object>) => { if (q.ok) shown.push(q.shown); q = o; };
@@ -313,23 +313,27 @@ export function lineQuantity(doc: MasterDoc, events: readonly StepEvent[], here:
   // Round 3 Liquids item 16 (TL260018 "3.000 mg/mL × 10 L = 0.030 kg; then … 0.030 kg × 100 ÷ 99.301 %" beside "Batch quantity
   // 0.03000 kg"): a small batch quantity that is adjusted further is shown at 4 significant figures in each part, as the
   // formula table and the target show it (display only: the value is the same).
-  const min = q.ok && q.unit === 'kg' && a && (a.salt || a.potency || a.content || a.overage || a.compensates?.length) ? centreDecimalsOf(new Dec(q.value), 3) : 3;
+  // Round 4 (Injectables TI260031 D14, Liquids TL260020 item 19): with `dp`, every part to the weighing target's digits
+  // ("10.000 mg/mL × 10 L = 0.10000 kg; … = 0.10111 kg" beside "Target quantity: 0.10111 kg").
+  const min = Math.max(dp ?? 0, q.ok && q.unit === 'kg' && a && (a.salt || a.potency || a.content || a.overage || a.compensates?.length) ? centreDecimalsOf(new Dec(q.value), 3) : 3);
+  const dec = dp === undefined ? {} : { decimals: dp };
   if (min > 3) q = perBatch(line.mg, doc, min);
-  const exact = (v: Dec | string, unit: string) => exactAt(v, unit, min);
+  // With `dp`, a part passed on is written as worked out (to those digits), not cut to 4 significant figures.
+  const exact = (v: Dec | string, unit: string): Q => (dp === undefined ? exactAt(v, unit, min) : ({ ...(exactAt(v, unit, min) as object), reading: true }) as Q);
   const certificate = (k: string) => values[k] as Q | undefined;
-  if (a?.salt && q.ok) next(callTemplate('T11', { quantity: exact(q.value, q.unit), from: a.salt.from, to: a.salt.to, unit: 'kg' }));
+  if (a?.salt && q.ok) next(callTemplate('T11', { ...dec, quantity: exact(q.value, q.unit), from: a.salt.from, to: a.salt.to, unit: 'kg' }));
   if (a?.potency && q.ok) {
-    next(callTemplate('T9', { ...a.potency, standard: a.salt ? q : exact(q.value, q.unit),
+    next(callTemplate('T9', { ...dec, ...a.potency, standard: a.salt ? q : exact(q.value, q.unit),
       assay: certificate('assay'), water: certificate('water'), lod: certificate('lod'), unit: 'kg' }));
   } else if (a?.content && q.ok) {
-    next(callTemplate('T18', { ...a.content, target: exact(q.value, q.unit), content: certificate('content'), unit: 'kg' }));
+    next(callTemplate('T18', { ...dec, ...a.content, target: exact(q.value, q.unit), content: certificate('content'), unit: 'kg' }));
   }
-  if (a?.overage && q.ok) next(callTemplate('T16', { quantity: exact(q.value, q.unit), overagePercent: a.overage.percent, maxOveragePercent: a.overage.maxPercent, unit: 'kg' }));
+  if (a?.overage && q.ok) next(callTemplate('T16', { ...dec, quantity: exact(q.value, q.unit), overagePercent: a.overage.percent, maxOveragePercent: a.overage.maxPercent, unit: 'kg' }));
   if (a?.compensates?.length && q.ok) {
     const others = a.compensates.map((k) => ({ k, l: doc.formula.find((f) => f.key === k), r: recordedAdjusted(doc, events, here, k, uses) }));
     const missing = others.find((o) => !o.r?.ok);
     if (missing) return { ok: false, message: `Weigh ${missing.l?.name ?? missing.k} first: ${line.name} compensates its adjusted quantity` };
-    next(callTemplate('T10', { fillers: [{ name: line.name, standard: exact(q.value, q.unit) }], unit: 'kg',
+    next(callTemplate('T10', { ...dec, fillers: [{ name: line.name, standard: exact(q.value, q.unit) }], unit: 'kg',
       adjusted: others.map((o) => ({ name: o.l?.name ?? o.k, standard: perBatchQ(doc, o.l), adjusted: asQ(o.r!) })) }));
   }
   const r = store(q);
@@ -339,6 +343,13 @@ const perBatchQ = (doc: MasterDoc, l: FormulaLine | undefined) => {
   const r = l ? store(perBatch(l.mg, doc)) : undefined;
   return r ? asQ(r) : undefined;
 };
+
+/** Whether the packing material a step names is printed (artwork); undefined when it names none. */
+function printedOf(doc: MasterDoc, step: Step): boolean | undefined {
+  const ref = Object.values(step.settings).find((v): v is { formula: string } => typeof v === 'object' && v !== null && 'formula' in v);
+  const m = ref && doc.pack?.materials.find((x) => x.key === ref.formula);
+  return m ? m.printed : undefined;
+}
 
 /**
  * The results of a step's calculations for its current values: settings that refer to the formula or the header are
@@ -402,6 +413,10 @@ export function evaluate(doc: MasterDoc, events: readonly StepEvent[], key: Step
     if (c.template === 'C1' && (unset(c1.value, { ...inputs, ...asResults }) || unset(c1.limit, { ...inputs, ...asResults }))) continue;
     const args = resolve(c.args, c.template === 'C1' ? { ...inputs, ...asResults } : inputs);
     if (args === MISSING) continue;
+    // Round 4 (Injectables TIP260015 D13): a question in two wordings, for a printed packing material (with its artwork)
+    // and for an unprinted one, picked by the step's material.
+    const two = (args as { question?: unknown }).question;
+    if (two && typeof two === 'object' && 'printed' in two && 'unprinted' in two) (args as { question: unknown }).question = printedOf(doc, step) === false ? two.unprinted : two.printed;
     const skip = c.template === 'T13' && events.some((e) => e.kind === 'demo_wait_skipped' && e.payload.timer === durationId(key, c.name));
     const r = store(callTemplate(c.template, skip ? lowMet(args as { limit?: Limit }) : args));
     if (skip && r.ok) {
@@ -425,7 +440,15 @@ export function evaluate(doc: MasterDoc, events: readonly StepEvent[], key: Step
     const weighed = typeof valueOf === 'string' && valueOf.startsWith('$') ? results[valueOf.slice(1)] : undefined;
     const w = weighed?.ok ? writtenEnd(weighed).written : undefined;
     const dp = typeof around?.centreDecimals === 'number' ? Math.max(around.centreDecimals, w ? Math.min(decimalsOf(w), 6) : 0) : 0;
-    if (typeof around?.centreDecimals === 'number' && r?.ok) results[name!] = { ...r, toWeigh: roundedText(new Dec(r.value), '', dp) };
+    if (typeof around?.centreDecimals === 'number' && r?.ok) {
+      const toWeigh = roundedText(new Dec(r.value), '', dp);
+      // Round 4 (Injectables TI260031 D14, Liquids TL260020 item 19): the target's worked line to the target's digits.
+      const set = step.settings[name!];
+      const line = set && typeof set === 'object' && 'formula' in set ? doc.formula.find((l) => l.key === set.formula) : undefined;
+      const adjusted = typeof set === 'object' && 'adjusted' in set && set.adjusted === true;
+      const again = line ? lineQuantity(doc, events, key, line, adjusted, values, [], decimalsOf(toWeigh)) : undefined;
+      results[name!] = { ...(again?.ok && again.value === r.value ? again : r), toWeigh };
+    }
   }
   return results;
 }

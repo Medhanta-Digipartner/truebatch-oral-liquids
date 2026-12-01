@@ -124,8 +124,12 @@ const plus = (t: Date, minutes: number) => new Date(t.getTime() + minutes * MINU
 // Demo only: a 'demo_wait_skipped' event satisfies its timer's wait: the timer is due from the skip and never late.
 const skipOf = (events: readonly StepEvent[], id: string) => events.find((e) => e.kind === 'demo_wait_skipped' && e.payload.timer === id);
 const skipped = (e: StepEvent | undefined) => (e ? { skipped: { person: e.person, at: e.at } } : {});
-/** Demo only: a wait that can be skipped now (running and not skipped yet). */
-export const skippable = (t: { state: Timer['state']; skipped?: unknown }) => !t.skipped && (t.state === 'running' || t.state === 'due soon');
+/**
+ * Demo only: a wait that can be skipped now (running and not skipped yet). Round 4 (Injectables TI260031 G9): only a
+ * minimum (a minimum time, a cycle, a mixing time, the next periodic check), never a maximum (a hold time or a time
+ * limit, kind 'hold'): a maximum is not waited for, and a skip would stop it from ever going late.
+ */
+export const skippable = (t: { kind: Timer['kind']; state: Timer['state']; skipped?: unknown }) => t.kind !== 'hold' && !t.skipped && (t.state === 'running' || t.state === 'due soon');
 /** Demo only: the step a skip is recorded on: the step that waits (a periodic check: the round that started it). */
 export const skipKey = (t: Pick<Timer, 'kind' | 'key'>): StepKey => (t.kind === 'periodic' ? { ...t.key, round: t.key.round - 1 } : t.key);
 

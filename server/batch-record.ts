@@ -1,6 +1,7 @@
 // TL-22: the batch record as a PDF, the way the Logbook makes its copies. Everything comes from the master version and
 // the events, worked out by the engine as on screen; nothing is typed again. Changed values are marked: the original
 // is struck through and kept with the reason, the person and the time.
+import { findUnit } from '../shared/templates/index.js';
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces.js';
 import { findBlock, type Block } from '../shared/blocks/index.js';
 import { materialLines, type Step } from '../shared/master/schema.js';
@@ -33,12 +34,14 @@ const STATE: Record<string, string> = {
 
 const RED = '#b3261e';
 const isItem = (v: Value): v is { itemId: string; code: string; name: string; version: number } => typeof v === 'object' && !Array.isArray(v) && 'itemId' in v;
+/** Round 4 (Liquids TLP260013: "1 packs"): a count of one in the singular, as the worked lines write it ("1 pack"; nos stays). */
+const oneOf = (value: string, unit: string) => (Number(value) === 1 && unit !== 'nos' && /[^s]s$/.test(unit) && findUnit(unit)?.kind === 'count' ? unit.slice(0, -1) : unit);
 export function valueText(v: Value | undefined, stockUnit?: string): string {
   if (v === undefined) return '—';
   if (Array.isArray(v)) return v.map((x) => x.value).join(', ') + (v[0]?.unit ? ` ${unitName(v[0].unit, stockUnit)}` : '');
   // Master data's version of a machine or room stays in the event; the record names the item (owner, 17 Nov 2026).
   if (isItem(v)) return `${v.code} · ${v.name}`;
-  if (typeof v === 'object') return `${v.value}${v.unit ? ` ${unitName(v.unit, stockUnit)}` : ''}`;
+  if (typeof v === 'object') return `${v.value}${v.unit ? ` ${oneOf(v.value, unitName(v.unit, stockUnit))}` : ''}`;
   // A time stays on one line in a narrow column: runs() keeps every plant date and time whole (pdf.ts).
   return plantText(v, true);
 }

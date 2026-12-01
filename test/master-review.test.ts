@@ -1,6 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { call, freshApp, login, proofFor, seedUser, type TestApp } from './helpers.js';
 import { tablet, placed } from './engine-fixture.js';
+import { findBlock } from '../shared/blocks/index.js';
+import { isBalance } from '../shared/engine/picks.js';
+import { weighedLine } from '../shared/engine/dispense.js';
+import { lineQuantity } from '../shared/engine/values.js';
 // The shared test master is built from test-only blocks (test/test-blocks.ts).
 vi.mock('../shared/blocks/index.js', async (original) => (await import('./test-blocks.js')).withTestBlocks(original as never));
 
@@ -217,5 +221,38 @@ describe('master review and approval', () => {
     const no = await as('author', 'POST', `/api/master-versions/${w.id}/delete`, { reason: 'Not needed' });
     expect([no.statusCode, no.json().error]).toEqual([409, 'was_submitted']);
     expect(await state(w.id)).toBe('draft');
+  });
+});
+
+// Round 4 (API TA260015; every edition): the balance fineness check (TL-11) was in the designer only; the check answer
+// said nothing, the master was approved, and MMS refused every booth. Now the server checks it, and it blocks review.
+describe('round 4: balance fineness in the server master check', () => {
+  it('TL-11 balance fineness is in the check answer and refuses "Send for review" until a balance there can weigh the line', async () => {
+    const doc = placed(tablet());
+    doc.header.dispensingRooms = ['DSP-01'];
+    let at: [number, number] | undefined;
+    doc.stages.forEach((s, si) => s.steps.forEach((x, ti) => {
+      if (!at && findBlock(x.block)?.fields.some((f) => f.kind === 'machine' && isBalance(f)) && weighedLine(doc, x)) at = [si, ti];
+    }));
+    const [si, ti] = at!;
+    const st = doc.stages[si]!.steps[ti]!;
+    st.settings.tolerance = '0.5';
+    const q = lineQuantity(doc, [], { stage: si, sub: 1, step: ti, round: 1 }, weighedLine(doc, st)!, false, {});
+    const need = Number(q.ok ? q.value : 0) * ({ mg: 0.001, g: 1, kg: 1000 } as Record<string, number>)[q.ok ? q.unit : 'g']! * 0.005 / 10;
+    const balance = (readability: string) => ({ itemId: 'eq-bal-r4', code: 'BAL-R4', name: 'Balance', version: 1, active: true, kind: 'instrument' as const, type: 'Balance', room: 'DSP-01', readability, weightUnit: 'g' });
+    const before = t.master.equipment_.length;
+    t.master.equipment_.push(balance(String(Number((need * 10).toPrecision(2)))));
+    try {
+      const { id } = await draft(doc);
+      const fine = async () => ((await as('author', 'GET', `/api/master-versions/${id}/checks`)).json() as { problems: { level: string; rule?: string; path: string; message: string }[] })
+        .problems.filter((p) => /needs a balance reading/.test(p.message));
+      expect((await fine()).filter((p) => p.path === `stages[${si}].steps[${ti}]`).map((p) => [p.level, p.rule])).toEqual([['error', 'TL-11']]);
+      expect((await review(id, 'author')).refusals.submit).toMatch(/master check shows \d+ problems? to fix/);
+      expect((await act('author', id, 'submit')).json().error).toBe('master_has_errors');
+      // Engineering puts a fine enough balance in the dispensing room (master data): the master goes for review.
+      t.master.equipment_[t.master.equipment_.length - 1] = balance('0.00001');
+      expect(await fine()).toEqual([]);
+      expect((await act('author', id, 'submit')).statusCode).toBe(200);
+    } finally { t.master.equipment_.splice(before); }
   });
 });

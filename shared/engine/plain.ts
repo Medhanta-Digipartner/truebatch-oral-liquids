@@ -43,7 +43,9 @@ export function headline(r: Stored): string | null {
   // The end of the part of the worked line that comes to the result's own value: "solids = … = 0.750 kg; total liquid =
   // … = 7.500 kg; solvent to add = … = 6.750 kg" is 6.750 kg, not the first part's 0.750 kg. Else the first part's end.
   const ends = r.shown.split('; ').map((part) => /=\s*([^=;]+)$/.exec(part)?.[1]?.trim());
-  return ends.find((e) => e !== undefined && sameNumber(e, r.value)) ?? ends[0] ?? `${r.value} ${r.unit}`;
+  // Round 4 (API TA260014): a worked line that is one figure ("15.400 kg", a total of one weighed value) is shown as
+  // written, not as the bare value ("15.4 kg").
+  return ends.find((e) => e !== undefined && sameNumber(e, r.value)) ?? ends[0] ?? (sameNumber(r.shown.trim(), r.value) && r.shown.trim().endsWith(` ${r.unit}`) ? r.shown.trim() : `${r.value} ${r.unit}`);
 }
 
 /**

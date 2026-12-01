@@ -42,6 +42,7 @@ export function demoRoutes(app: FastifyInstance, sql: Sql) {
       if (!l) return reply.code(404).send({ error: 'not_found' });
       if (closed(l)) return reply.code(409).send({ error: 'batch_closed', problems: ['The batch record is closed to changes.'] });
       const t = timers(l.doc, l.events, l.now).find((x) => x.id === body.data.timer);
+      if (t?.kind === 'hold') return reply.code(409).send({ error: 'no_wait', problems: ['A hold time or time limit is a maximum, not a wait: a demo skip leaves it alone.'] });
       if (!t || !skippable(t)) return reply.code(409).send({ error: 'no_wait', problems: ['This wait is not running.'] });
       await skipWait(tx, l, t, req.user!.id);
       return { ok: true };

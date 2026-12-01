@@ -17,6 +17,6 @@ export const packMaterialIssue: Block = {
     { name: 'unit', label: 'Unit', kind: 'text' },
   ],
   calcs: [
-    { name: 'matchesCheck', label: 'Material as in the packing master', template: 'C4', args: { question: 'Material (and artwork, when printed) as in the packing master', answers: ['$matches'], expected: ['yes'] } },
+    { name: 'matchesCheck', label: 'Material as in the packing master', template: 'C4', args: { question: { printed: 'Material and artwork version as in the packing master', unprinted: 'Material as in the packing master' }, answers: ['$matches'], expected: ['yes'] } },
   ],
 };
