@@ -25,6 +25,16 @@ describe('the liquids blocks (library sections 5.2-5.4)', () => {
     }
   });
 
+  it('size-check: the physical-stability observation reads for both a suspension and an emulsion (no suspension-only wording; loop round 6, display 22)', () => {
+    const b = findBlock({ id: 'size-check', version: 1 })!;
+    const stability = b.fields.find((f) => f.name === 'redisperses')!;
+    expect(stability.label).toBe('No caking, creaming or phase separation');
+    // An emulsion's droplet-size step must not print suspension-only wording.
+    expect(stability.label).not.toMatch(/redisperses on shaking/);
+    const check = b.calcs.find((c) => c.name === 'redisperseCheck')!;
+    expect((check.args as { question: string }).question).toBe('No caking, creaming or phase separation');
+  });
+
   it('TL-01 the bulk correction: its target is a concentration, so a formula line (a batch quantity) is refused and only typed', () => {
     const b = findBlock({ id: 'bulk-adjust', version: 1 })!;
     expect(neededKind(b, 'target')).toBe('mass concentration');

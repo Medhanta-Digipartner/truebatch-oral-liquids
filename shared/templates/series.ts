@@ -404,7 +404,7 @@ export function c4Observation(i: C4Input): Outcome<{ readonly triggersF3: boolea
     const failures = answers.filter((a) => !expected.includes(a)).length;
     const allowed = i.allowedFailures ?? 0;
     const pass = failures <= allowed;
-    const shown = `${i.question}: ${answers.length === 1 ? answers[0] : `${answers.length - failures} of ${answers.length} as expected (${expected.join(' / ')})`}: ${pass ? 'pass' : 'FAIL'}`;
+    const shown = `${i.question}: ${answers.length === 1 ? answers[0] : `${answers.length - failures} of ${answers.length} checks as expected (${expected.join(' / ')})`}: ${pass ? 'pass' : 'FAIL'}`;
     const check: Check = { pass, level: pass ? 'pass' : 'fail', rounded: String(failures), shown };
     const done: Done & { triggersF3: boolean } = { ok: true, value: new Dec(failures), unit: 'units', check, shown, triggersF3: !pass };
     return done;

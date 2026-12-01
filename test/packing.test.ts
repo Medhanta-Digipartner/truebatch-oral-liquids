@@ -296,6 +296,20 @@ describe('the packing blocks', () => {
     expect(batchView(d, all, [], at(10)).yieldOut).toEqual([expect.stringMatching(/^The yield of Reconciliation and line clearance › .+ is out of limits: a deviation note with its reference is needed$/)]);
   });
 
+  it('TL-P6 the theoretical packs floor to a whole pack and the yield denominator uses the floored count (loop round 6, bug 24)', () => {
+    // 4.95 L ÷ 31 mL fill = 159.6… → 159 whole packs, not 160 (a part pack cannot be filled).
+    const d = packing({ fillVolumeMl: '30.5', fillExcessMl: '0.5' });
+    const fr = results(d, [], '0.1.0.1', { mfgDate: '2026-11-03', quantity: { value: '4.95', unit: 'L' } });
+    expect(fr.packs).toMatchObject({ ok: true, value: '159', unit: 'packs' });
+    expect((fr.packs as { shown: string }).shown).toContain('down to whole packs = 159 packs');
+    // 157 good packs is then 157 / 159 = 98.7 % (not 157 / 160 = 98.1 %, which could falsely fail a yield limit).
+    const f = where(d, 'liquid-finished-goods');
+    const fg = results(d, [issued(d, { quantity: { value: '4.95', unit: 'L' } })], f.key,
+      { packs: { value: '157', unit: 'packs' }, cartons: { value: '4', unit: 'nos' }, samples: { value: '1', unit: 'packs' }, rejects: { value: '1', unit: 'units' }, left: { value: '0.02', unit: 'L' } });
+    expect((fg.yield as { shown: string }).shown).toContain('÷ 159 packs');
+    expect((fg.yield as { shown: string }).shown).toContain('98.7 %');
+  });
+
   it('TL-P6 finished goods: the bulk in good packs, samples and rejected bottles (× the fill target) and the bulk left, against the bulk issued; the yield in packs', () => {
     const d = packing();
     const f = where(d, 'liquid-finished-goods');

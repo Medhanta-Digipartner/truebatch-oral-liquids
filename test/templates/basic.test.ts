@@ -232,6 +232,16 @@ describe('T6 Ratio and powder indices', () => {
     expect(ok(t6Ratio({ mode: 'carr', a: '0.500 g/mL', b: '0.625 g/mL' })).shown).toBe('Carr index = (0.625 g/mL − 0.500 g/mL) ÷ 0.625 g/mL × 100 = 20.0 %');
   });
 
+  it('T6: a theoretical pack count rounds DOWN to a whole pack (round: down) — a part pack is no pack', () => {
+    // 4.95 L ÷ 31 mL fill = 159.6… → 159 whole packs, not 160; the yield denominator then uses 159 (loop round 6, bug 24).
+    const r = ok(t6Ratio({ mode: 'ratio', a: '4.95 L', b: '31 mL', unit: 'packs', decimals: 0, round: 'down' }));
+    expect(r.value.toString()).toBe('159');
+    expect(r.shown).toContain('159.6');
+    expect(r.shown).toContain('down to whole packs = 159 packs');
+    // Without round: down the same ratio rounds to nearest (160) — not a whole fillable pack count.
+    expect(ok(t6Ratio({ mode: 'ratio', a: '4.95 L', b: '31 mL', unit: 'packs', decimals: 0 })).value.toString()).toBe('160');
+  });
+
   it.each([
     [{ mode: 'carr' as const, a: '0.70 g/mL', b: '0.60 g/mL' }, /cannot be lower than the bulk/],
     [{ mode: 'ratio' as const, a: '10 kg', b: '0 kg' }, /divide by zero/],

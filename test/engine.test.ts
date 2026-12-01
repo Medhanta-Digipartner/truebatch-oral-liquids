@@ -222,7 +222,7 @@ describe('done needs', () => {
     const key = { stage: 0, sub: 1, step: 0, round: 1 };
     const label = { cleanedOn: '15 Nov 2026 06:40', cleanedBy: 'R. Operator' };
     expect(evaluate(lc, [], key, { previousRemoved: 'yes', clean: 'yes', noOther: 'yes', ...label }).clearance)
-      .toMatchObject({ ok: true, check: { pass: true }, shown: 'Line clear: 3 of 3 as expected (yes): pass' });
+      .toMatchObject({ ok: true, check: { pass: true }, shown: 'Line clear: 3 of 3 checks as expected (yes): pass' });
     const values = { room: 'BLN-01', previousRemoved: 'yes', clean: 'no', noOther: 'yes', ...label };
     const results = evaluate(lc, [], key, values);
     const events = [ev('started', '0.1.0.1', { min: 0 }), ev('value', '0.1.0.1', { min: 1, payload: { values, results } })];

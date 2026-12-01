@@ -20,7 +20,7 @@ const issueFields = (unit: 'L' | 'kg') => [
 ];
 const issueCalcs = (per: string) => [
   { name: 'expiry', label: 'Expiry date', template: 'T27', args: { manufactured: '$mfgDate', months: '$pack.shelfLifeMonths', rule: '$pack.expiryRule' } },
-  { name: 'packs', label: 'Theoretical packs (containers to fill)', template: 'T6', args: { mode: 'ratio', a: '$quantity', b: per, unit: 'packs', decimals: 0 } },
+  { name: 'packs', label: 'Theoretical packs (containers to fill)', template: 'T6', args: { mode: 'ratio', a: '$quantity', b: per, unit: 'packs', decimals: 0, round: 'down' } },
   { name: 'receivedCheck', label: 'Bulk received', template: 'C4', args: { question: 'Bulk received, labelled RELEASED', answers: ['$received'], expected: ['yes'] } },
 ];
 const ATISSUE = ['line', 'bulk', 'mfgDate', 'quantity', 'readyAt', 'holdHours'];

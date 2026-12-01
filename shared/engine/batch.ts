@@ -176,8 +176,8 @@ export function outOfLimitsChange(doc: MasterDoc, v: Pick<StepView, 'key' | 'val
   return { fields, out: out.map(([n, r]) => `${calcs.find((c) => c.name === n)?.label ?? n}: ${r.ok ? r.shown : ''}`) };
 }
 /** A "not yet" worked line in plain words: the stop check is not reached yet and the rounds go on (a terminated batch: they do not). */
-export const notYetText = (shown: string, terminated = false) => shown.replace(/:\s*OUT OF LIMITS(?: \([^)]*\))?/g, terminated ? ': not reached (terminated)' : ': not reached yet, the rounds go on')
-  .replace(/:\s*FAIL\b/g, terminated ? ': not reached (terminated)' : ': not yet, the rounds go on');
+export const notYetText = (shown: string, terminated = false) => shown.replace(/:\s*OUT OF LIMITS(?: \([^)]*\))?/g, terminated ? ': not reached (terminated)' : ': not reached yet')
+  .replace(/:\s*FAIL\b/g, terminated ? ': not reached (terminated)' : ': not yet');
 /** A round of a terminated batch whose stop check is "not reached (terminated)": only the last round of its step. An earlier round was followed by another: its rounds went on. */
 // A later round counts only if it was started: a next round that never started (waiting or open) does not mean the rounds went on.
 export const cutShort = (terminated: unknown, v: { key: StepKey }, all: readonly { key: StepKey; state?: string }[]) =>

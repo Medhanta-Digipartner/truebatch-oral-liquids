@@ -146,9 +146,9 @@ export const homogenise: Block = {
 export const sizeCheck: Block = {
   id: 'size-check', version: 1, name: 'Particle or droplet size', checker: false, stop: 'sizeOk',
   instruction: 'Measure the particle or droplet size as the master says (d50 and d90, or by microscope); look for settling.',
-  fields: [num('size', 'd50 or mean size', 'µm'), num('d90', 'd90', 'µm', true), yes('redisperses', 'No caking or separation; redisperses on shaking')],
+  fields: [num('size', 'd50 or mean size', 'µm'), num('d90', 'd90', 'µm', true), yes('redisperses', 'No caking, creaming or phase separation')],
   settings: [limit('sizeLimit', 'Size limits', false), limit('d90Limit', 'd90 limit')],
-  calcs: [within('sizeOk', 'Size', 'size', 'sizeLimit'), within('d90Check', 'd90', 'd90?', 'd90Limit?'), observe('redisperseCheck', 'Redisperses', ['redisperses'])],
+  calcs: [within('sizeOk', 'Size', 'size', 'sizeLimit'), within('d90Check', 'd90', 'd90?', 'd90Limit?'), observe('redisperseCheck', 'No caking, creaming or phase separation', ['redisperses'])],
 };
 
 // The bulk sample to QC, held for its results (a QA hold): pH, density, viscosity, assay, alcohol and preservative
