@@ -6,11 +6,16 @@
  * a new master version, and the floor checks it again.
  */
 import { findBlock } from '../blocks/index.js';
-import { dispensingRooms, isBalance, machineRefusal, type PickMachine, type PickRoom } from '../engine/picks.js';
+import { dispensingRooms, fitsType, isBalance, machineRefusal, type PickMachine, type PickRoom } from '../engine/picks.js';
+import { weighedLine } from '../engine/dispense.js';
+import { perBatch } from '../engine/values.js';
+import { Dec } from '../templates/index.js';
 import type { Problem } from './checks.js';
 import type { MasterDoc } from './schema.js';
 
-export interface PlaceData { equipment: readonly (PickMachine & { active?: boolean })[]; rooms: readonly (PickRoom & { active?: boolean })[] }
+/** A balance's readability and its unit (g or kg) from master data (core instrument_v1, D-166); null where not given. */
+export interface BalanceFigures { readability?: string | number | null; weightUnit?: string | null }
+export interface PlaceData { equipment: readonly (PickMachine & BalanceFigures & { active?: boolean })[]; rooms: readonly (PickRoom & { active?: boolean })[] }
 
 export function placeChecks(doc: MasterDoc, md: PlaceData): Problem[] {
   const out: Problem[] = [];
@@ -33,6 +38,46 @@ export function placeChecks(doc: MasterDoc, md: PlaceData): Problem[] {
           ? `No ${what} is offered on the floor: the stage allows only the machine types ${s.machineTypes.join(', ')}. Add its type to the stage's machine types (${where})`
           : `No ${what} stands in a room this stage allows (${allowed}): ${where}. Allow its room in the stage settings, or engineering moves it in master data` });
     }
+  }));
+  out.push(...balanceChecks(doc, machines, dispensing));
+  return out;
+}
+
+/** A balance's readability in g; null when master data does not give it. */
+export function readabilityG(m: BalanceFigures): Dec | null {
+  const r = m.readability === null || m.readability === undefined || m.readability === '' ? null : new Dec(String(m.readability));
+  if (!r || !r.isPositive() || r.isZero()) return null;
+  const u = (m.weightUnit ?? '').trim().toLowerCase();
+  return u === 'kg' ? r.times(1000) : u === 'g' ? r : u === 'mg' ? r.div(1000) : null;
+}
+const gText = (g: Dec) => `${Number(g.toPrecision(3))} g`;
+
+/**
+ * Round 3 Liquids (TL260014, the gap behind bug 12): a weighing whose tolerance needs a finer balance than any balance
+ * of the master's dispensing rooms. MMS weighs a line only on a booth of those rooms whose balance reads to a tenth of
+ * the tolerance or finer (± 0.5 % of 10 g = ± 0.05 g needs 0.005 g): the master check says so while the master is
+ * written. Balances without a readability in master data are not judged (no warning while one of them stands there).
+ * The nominal batch quantity of the line is used (an assay-adjusted target differs by a few per cent). A warning, as
+ * TL-11: master data changes (a finer balance is added) without a new master version, and MMS checks it again.
+ */
+export function balanceChecks(doc: MasterDoc, machines: readonly (PickMachine & BalanceFigures)[], dispensing: readonly string[]): Problem[] {
+  const out: Problem[] = [];
+  const there = machines.filter((m) => dispensing.some((r) => r.toLowerCase() === (m.room ?? '').toLowerCase()));
+  doc.stages.forEach((s, si) => s.steps.forEach((t, ti) => {
+    const f = findBlock(t.block)?.fields.find((x) => x.kind === 'machine' && isBalance(x));
+    const line = f && weighedLine(doc, t);
+    const tol = typeof t.settings.tolerance === 'string' && /^\d+(\.\d+)?$/.test(t.settings.tolerance.trim()) ? new Dec(t.settings.tolerance.trim()) : null;
+    if (!f || !line || !tol || tol.isZero()) return;
+    const q = perBatch(line.mg, doc);
+    if (!q.ok || q.unit !== 'kg') return;
+    const bandG = new Dec(q.value).times(1000).times(tol).div(100);
+    const need = bandG.div(10);
+    const balances = there.filter((m) => fitsType(f, m));
+    const known = balances.map((m) => ({ m, r: readabilityG(m) }));
+    if (!balances.length || known.some((k) => !k.r)) return;
+    if (known.some((k) => k.r!.lte(need))) return;
+    const finest = known.reduce((a, b) => (b.r!.lt(a.r!) ? b : a));
+    out.push({ level: 'warning', path: `stages[${si}].steps[${ti}]`, rule: 'TL-11', message: `${line.name}: ± ${tol.toString()} % of ${gText(bandG.times(100).div(tol))} is ± ${gText(bandG)}, which needs a balance reading to ${gText(need)} or finer (a tenth of the tolerance); the finest balance in the master's dispensing rooms (${dispensing.join(', ')}) is ${finest.m.code}, reading to ${gText(finest.r!)}. MMS would refuse every booth for this line: widen the tolerance, or engineering puts a finer balance in a dispensing room (master data)` });
   }));
   return out;
 }

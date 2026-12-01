@@ -1,15 +1,9 @@
--- Dispensing in MMS (Capsules loop round 3, 1 Dec 2026): MMS's "Pick the lot" for a line whose target depends on its
--- lot proposed, by FEFO, a lot of 0.546 kg for a line of 2.4 kg: the target is not known before the lot, so MMS could
--- not tell which lots cover the line (its weigh panel does, once the target is known).
--- batch_requirement gets nominal: the line's formula quantity for the batch before its lot's adjustment (in unit),
--- kept while the target is not known (shared/engine/dispense.ts requirements). batch_requirement_v1 gets one column at
--- its end:
---   nominal_quantity: that quantity while target_quantity is null (null once the target is known); unit is then its
---     unit. MMS proposes a lot whose free stock covers at least it.
--- Every other column as 0029_batch_requirement_undone.sql, in the same order; the SELECT is the same in every TrueBatch edition.
-
-alter table batch_requirement add column nominal numeric;
-grant insert (nominal) on batch_requirement to truebatch_liquids_app;
+-- Round 3 Liquids bug 12 (TL260014): MMS refused the 10 g lines on its booth in RM-301, then weighed them on a booth in
+-- RM-101, outside the master's dispensing rooms, and TrueBatch refused that weighing (the line was stuck).
+-- batch_requirement_v1 gets one column at its end:
+--   dispensing_rooms: the room codes of the master's dispensing rooms (header.dispensingRooms; text[]), so MMS offers
+--     and accepts only booths standing in them. Null for a version from before that setting (MMS then allows any booth).
+-- Every other column as 0029, in the same order; the SELECT is the same in every TrueBatch edition.
 
 do $$
 declare
@@ -27,7 +21,8 @@ select b.batch_no as batch_number, v.doc->'header'->>'productCode' as product_co
   coalesce(d.dispensed, false) as dispensed, now() as read_at, greatest(r.at, d.last) as data_as_of,
   case when r.target is null then r.target_reason end as target_reason,
   d.undone_at, d.undo_reason,
-  case when r.target is null then r.nominal end as nominal_quantity
+  case when jsonb_typeof(v.doc->'header'->'dispensingRooms') = 'array'
+    then array(select jsonb_array_elements_text(v.doc->'header'->'dispensingRooms')) end as dispensing_rooms
 from (select distinct on (batch_id, line_key) * from batch_requirement order by batch_id, line_key, id desc) r
 join batches b on b.id = r.batch_id
 join master_versions v on v.id = b.master_version_id
