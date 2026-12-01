@@ -45,7 +45,11 @@ export function valueText(v: Value | undefined, stockUnit?: string): string {
 /** The value at the end of a worked line ("… = 10.152 kg"). */
 // Loop round 2 (30 Nov 2026, TL260012 "0.020 kg" next to "target 0.02000 kg"): a line's batch quantity rounded as its
 // weighing target is (3 decimals of kg, at least 4 significant figures when small: series.ts roundedText).
-const batchQuantityText = (q: Stored) => (q.ok && q.unit === 'kg' ? roundedText(new Dec(q.value), q.unit, 3) : endOf(q));
+// Round 3 Liquids item 16 ("0.2000 kg" / "0.01000 kg" / "1.000 kg" in one column, "0.03000 kg" beside "0.030 kg"): a formula
+// line's batch quantity to the decimals its weighing target is shown with (the balance's readability once weighed:
+// "1.00000 kg" beside "Target quantity: 1.00000 kg"), at least 3 and 4 significant figures, as the step shows it.
+export const batchQuantityText = (q: Stored, dp = 3) => (q.ok && q.unit === 'kg' ? roundedText(new Dec(q.value), q.unit, dp) : endOf(q));
+const decimalsOfFigure = (f: unknown) => (typeof f === 'string' ? /\.(\d+)$/.exec(f.trim())?.[1]?.length ?? 0 : 0);
 const endOf = (r: Stored) => (r.ok ? (typeof r.toWeigh === 'string' ? `${r.toWeigh} ${r.unit}` : /=\s*([^=;]+)$/.exec(r.shown)?.[1]?.trim() ?? `${r.value} ${r.unit}`) : '');
 // A formula line's role and place in words, never their keys (owner, 17 Nov 2026).
 const ROLE: Record<string, string> = { api: 'API', excipient: 'Excipient', solvent: 'Vehicle or solvent' };
@@ -129,7 +133,8 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
   if (!doc.pack) content.push(table([150, 90, 55, 80, '*'], ['Material', 'Role', `mg per ${doc.header.type === 'dry syrup' ? 'g' : 'mL'}`, 'Batch quantity', 'Lots and dispensed quantities'], doc.formula.map((l) => {
     const q = lineQuantity(doc, [], { stage: 0, sub: 1, step: 0, round: 1 }, l, false, {});
     const weighed = steps.filter((v) => Object.values(stepOf(v).settings).some((s) => typeof s === 'object' && 'formula' in s && s.formula === l.key && (findBlock(stepOf(v).block)?.gmp === 'weighing' || stepOf(v).block.id === 'device-assembly')));
-    return [small(`${l.code} · ${l.name}`), small(`${ROLE[l.role] ?? l.role}${l.place ? ` · ${PLACE[l.place] ?? l.place}` : ''}`), small(l.mg ?? 'q.s.'), small(batchQuantityText(q)),
+    const dp = Math.min(6, Math.max(3, ...weighed.map((v) => decimalsOfFigure(v.results.target?.ok ? v.results.target.toWeigh : undefined))));
+    return [small(`${l.code} · ${l.name}`), small(`${ROLE[l.role] ?? l.role}${l.place ? ` · ${PLACE[l.place] ?? l.place}` : ''}`), small(l.mg ?? 'q.s.'), small(batchQuantityText(q, dp)),
       small(weighed.map((v) => {
         const net = v.results.net;
         if (!net) return `${notYet('weighed')} · ${stepName(v)}`;

@@ -3,7 +3,7 @@
  * T6 Ratio and powder indices, T21 Lesser / greater of values.
  */
 import { checkOf, defaultDecimals, Dec, fmt, HUNDRED, needKind, parse, refuse, run, sameKind, show, shownNumber, to, unitOf, ZERO, type Outcome, type Q } from './core.js';
-import type { Limit } from './rounding.js';
+import { writtenDecimals, type Limit } from './rounding.js';
 import { differenceUnitOf, type Kind } from './units.js';
 
 // ---------------------------------------------------------------- T1 Difference
@@ -76,7 +76,11 @@ export function t2Total(i: T2Input): Outcome {
     if (first.unit.kind === 'fraction') refuse('Percentages are not added; total the quantities they refer to');
     const u = unitOf(i.unit ?? first.unit.symbol);
     const value = ps.reduce((s, p) => s.plus(to(p, u)), ZERO);
-    const dp = i.decimals ?? defaultDecimals(u.symbol);
+    // Round 3 Liquids item 16 (pH step "0 mL = 0.00 mL"): values all written in the total's unit are totalled to the
+    // decimals they were written with; a single value is the total as written.
+    const asWritten = i.decimals === undefined && ps.every((p) => p.unit.symbol === u.symbol && /^-?[\d,]*\.?\d+\s/.test(p.text));
+    const dp = i.decimals ?? (asWritten ? Math.max(...ps.map((p) => writtenDecimals(p.text.split(/\s/)[0] ?? ''))) : defaultDecimals(u.symbol));
+    if (asWritten && ps.length === 1) return { ok: true, value, unit: u.symbol, shown: first.text, ...checkOf(value, u.symbol, i.limit) };
     return { ok: true, value, unit: u.symbol, shown: `${ps.map((p) => p.text).join(' + ')} = ${show(value, u.symbol, dp)}`, ...checkOf(value, u.symbol, i.limit) };
   });
 }

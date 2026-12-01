@@ -88,6 +88,20 @@ describe('the liquids blocks (library sections 5.2-5.4)', () => {
     expect(warned([vessel, tank])).toEqual([]);
   });
 
+  it('TL-11 round 3 Liquids (TL260014): a weighing tolerance that needs a finer balance than any in the master\'s dispensing rooms is warned at design', () => {
+    const doc = one('weigh', { target: { formula: 'x' }, tolerance: '0.5' });
+    const rooms = [{ code: 'DSP-01', area: 'Dispensing' }, { code: 'RM-101', area: 'Dispensing' }];
+    const bal = (code: string, room: string, readability: string | null, weightUnit: string | null = 'g') => ({ code, type: 'Balance', room, readability, weightUnit });
+    const warned = (equipment: object[]) => placeChecks(doc, { equipment, rooms } as never).filter((x) => /finer/.test(x.message));
+    // 100.0 mg/mL × 1 L = 100 g; ± 0.5 % = ± 0.5 g needs a balance reading to 0.05 g or finer.
+    expect(warned([bal('BAL-1', 'DSP-01', '0.1'), bal('BAL-2', 'RM-101', '0.001')]).map((x) => [x.level, x.rule, x.path, x.message])).toEqual([['warning', 'TL-11', 'stages[0].steps[0]',
+      'M: ± 0.5 % of 100 g is ± 0.5 g, which needs a balance reading to 0.05 g or finer (a tenth of the tolerance); the finest balance in the master\'s dispensing rooms (DSP-01) is BAL-1, reading to 0.1 g. MMS would refuse every booth for this line: widen the tolerance, or engineering puts a finer balance in a dispensing room (master data)']]);
+    expect(warned([bal('BAL-1', 'DSP-01', '0.1'), bal('BAL-3', 'DSP-01', '0.00001', 'kg')])).toEqual([]);
+    expect(warned([bal('BAL-1', 'DSP-01', '0.05')])).toEqual([]);
+    // A balance whose readability master data does not give is not judged.
+    expect(warned([bal('BAL-1', 'DSP-01', '0.1'), bal('BAL-4', 'DSP-01', null, null)])).toEqual([]);
+  });
+
   it('drying to constant weight: the largest change is a tolerance, typed only (Tablets round 31)', () => {
     const set = (maxChange: object | string) => masterChecks(one('dry-constant', { maxChange })).filter((x) => x.path.endsWith('settings.maxChange')).map((x) => x.message);
     expect(set({ formula: 'x' })).toEqual(['Largest change between rounds is a tolerance: type it (the batch quantity of a formula line is not a tolerance)']);
