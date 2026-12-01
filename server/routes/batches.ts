@@ -20,7 +20,7 @@ import { Dec } from '../../shared/templates/index.js';
 import {
   ACTIONS, BATCH_ACTIONS, NOTE_ACTIONS, NOTE_EVENTS, CERTIFICATE, DEVIATION_DONE, LINK_OF, bulkRefusal, MATERIAL_USE, batchRefusal, filedKey, inLotUnit, issuedLots, bulkLeft, lotPickOrder, returnProblems, returnsOf, usedQuantity, usesOfLot, takenFromMms, stepLabel, stepPlace, stepTitle, handFields, isHand, batchView, doneProblems, limitedMissing, evaluate, lateItems, openSteps, parseKey, readValue, refusal, review, timers,
   trainingCheck, trainingTyped, undoRefusal, outOfLimitsChange, fieldLabel, coaText, resultText, inProcessText, isPick, keyId, labRequestId, labAsked, labTests, ipcCodes, currentValues, endsTheRounds, requestRound, type Training,
-  anotherClearance, askedFields, clearsRoom, roomLines, roomNotCleared, roomOfValue,
+  anotherClearance, askedFields, clearsRoom, roomLines, roomNotCleared, roomOfValue, chargeLots, chargeLotRefusal,
   type Action, type BatchAction, type BatchEvent, type BulkChecked, type BulkDeviation, type BulkIssue, type BulkDeviations, type DeviationStatus, type LinkState, type Source, type StageView, type Stored, type StepEvent, type StepKey, type StepView, type Timer, type Value,
   lineQuantity,
 } from '../../shared/engine/index.js';
@@ -306,6 +306,9 @@ async function readValues(app: FastifyInstance, tx: Tx, doc: MasterDoc, key: Ste
       const pick = f.kind === 'lot' && WEIGHED[block.id] ? await standingPickOf(app, doc, key, batchNo) : null;
       const refused = pickRefusal(pick ?? undefined, v);
       if (refused) { problems.push(refused); continue; }
+      // Loop round 3b: a charge takes the lot its line's weighing took in this batch (by hand too), never another.
+      const notWeighed = f.kind === 'lot' && block.gmp === 'charge-in' ? chargeLotRefusal(chargeLots(doc, openSteps(doc, events, now).steps, key, isWeighing), v) : null;
+      if (notWeighed) { problems.push(notWeighed); continue; }
       out[name] = v;
       pulled = f.kind === 'bulk' ? await pullBulk(app, doc, block, v, raw.quantity, () => bulkIssues(tx, v, batchNo, true), now) : await pullLot(app, doc, step, block, v, current.values, now, PLANT_TZ);
       if (pick && !isHand(pulled.source)) pulled = { ...pulled, source: { ...pulled.source, shown: `${pickWords(pick)}; ${pulled.source.shown}`, ref: pick.pickId } };
@@ -520,16 +523,21 @@ async function stockUnit(app: FastifyInstance, doc: MasterDoc, key: StepKey): Pr
  * product has already used from it (material_use_v1, as MMS takes it off; shared/engine/stock.ts). Checked while MMS
  * answers for a lot pulled from it; a lot typed by hand (MMS absent or down) is not compared. The step's own earlier
  * quantity is not counted twice.
- * What the other TrueBatch products used of the same lot (bug fix, 18 Nov 2026: a leaflet lot issued by two packing
- * products went below 0 in MMS): MMS's lot_v1.stock_after_use (MMS D-70), the lot's stock after the use by every
- * TrueBatch product, this one included. It is MMS's figure from its last read of the products (about every minute),
- * so this product's own uses are also counted live (the figure above) and the lower of the two is what is available.
- * Race, accepted: two products issuing from the same lot within that minute can both pass; once MMS has read the first
- * use, the next issue is refused. Without stock_after_use (an older MMS, or MMS not reading every product lately):
- * as before, this product's own use only.
+ * What the other TrueBatch products used of the same lot (bug fix, 18 Nov 2026): MMS's lot_v1.stock_after_use (MMS
+ * D-70), the lot's stock after the use by every TrueBatch product, read by MMS about every minute; the lower of it and
+ * the live count is what is available.
+ * Loop round 3 (1 Dec 2026, lot PKG-ALU-BL P26-0027 at −0.428 kg: Capsules Packing issued 0.455 kg 9 s after Tablets
+ * Packing left 0.027 kg): the live count takes off every linked TrueBatch product's use now (their material_use_v1,
+ * links.siblings), and the check runs under MMS's lock of the lot (links.mms.lockLot), held until this transaction has
+ * committed (`held`: the route releases it after the commit): an issue of the same lot by any product, or by MMS, waits
+ * and then counts this one. No two issues can both pass on the last stock. MMS not answering the lock in time: refused,
+ * try again.
  */
+type Held = (() => Promise<void>)[];
+/** A weighing block (gmp 'weighing': weigh, lubricate ...), the steps a charge takes its lot from. */
+const isWeighing = (block: { id: string; version: number }) => findBlock(block)?.gmp === 'weighing';
 async function stockProblem(app: FastifyInstance, tx: Tx, l: LoadedBatch, v: StepView, values: Record<string, Value>, results: Record<string, Stored>,
-  source: Record<string, Source>): Promise<string | null> {
+  source: Record<string, Source>, held: Held): Promise<string | null> {
   const st = l.doc.stages[v.key.stage]!.steps[v.key.step]!;
   const lot = values.lot;
   if (!MATERIAL_USE.includes(st.block.id) || typeof lot !== 'string' || !source.lot || isHand(source.lot)) return null;
@@ -537,19 +545,36 @@ async function stockProblem(app: FastifyInstance, tx: Tx, l: LoadedBatch, v: Ste
   if (takenFromMms(source)) return null;
   const q = usedQuantity(l.doc, st, values, results, openSteps(l.doc, l.events, l.now).steps);
   if (!q) return null;
-  const r = await app.links.mms.lot(lot);
-  if (r.state !== 'ok' || !r.value?.stock || !r.value.unit) return null;
-  const unit = r.value.unit;
+  const locked = await app.links.mms.lockLot(lot);
+  if (locked.state === 'down' && (await app.links.mms.lot(lot)).state === 'ok') return `Lot ${lot} is being issued by another product or by MMS just now; try again in a moment.`;
+  if (locked.state !== 'ok') return null;
+  held.push(locked.value.release);
+  const r = locked.value.lot;
+  if (!r?.stock || !r.unit) return null;
+  const unit = r.unit;
   const want = inLotUnit(q, unit);
   if (!want) return null;
-  const had = (await lotsLeft(tx, [{ ...r.value, lotNumber: lot }], { batch: l, step: v.id })).get(lot.toLowerCase());
+  const had = (await lotsLeft(tx, [{ ...r, lotNumber: lot }], { batch: l, step: v.id }, await othersUse(app, [lot], [{ lotNumber: lot, unit }]))).get(lot.toLowerCase());
   if (!had) return null;
-  const { left: available, stock, used, all } = had;
+  const { left: available, stock, used, others, all } = had;
   if (want.lte(available)) return null;
+  // Loop round 3: the other TrueBatch products' live use named with this product's.
   const why = available === all ? 'after use in all TrueBatch products'
-    : `${stock} ${unit} in stock less ${used} ${unit} already used in ${app.product.name}`;
+    : `${stock} ${unit} in stock less ${used} ${unit} already used in ${app.product.name}${others.gt(0) ? ` and ${others} ${unit} in the other TrueBatch products` : ''}`;
   return `Lot ${lot} has ${available} ${unit} available in MMS (${why}): `
     + `${want} ${unit} cannot be taken from it. ${available.gt(0) ? `Take at most ${available} ${unit}, or another lot.` : 'Take another lot.'}`;
+}
+
+/** Loop round 3: what the other TrueBatch products use of each lot now, in the lot's unit, by lot number in lower case. */
+async function othersUse(app: FastifyInstance, lotNumbers: readonly string[], units: readonly { lotNumber: string; unit?: string | null }[]): Promise<Map<string, Dec>> {
+  const out = new Map<string, Dec>();
+  for (const lot of lotNumbers) {
+    const unit = units.find((x) => x.lotNumber.toLowerCase() === lot.toLowerCase())?.unit;
+    if (!unit) continue;
+    const { uses } = await app.links.siblings.usesOf(lot);
+    out.set(lot.toLowerCase(), uses.reduce((a, u) => a.plus(inLotUnit({ value: u.quantity, unit: u.unit }, unit) ?? 0), new Dec(0)));
+  }
+  return out;
 }
 
 /** The quantity a weighing step weighs: its target as worked out, else its formula line's batch quantity before any adjustment. */
@@ -565,13 +590,14 @@ function stepNeed(doc: MasterDoc, v: StepView): { value: string; unit: string } 
 /**
  * What is left of MMS lots for this product, by lot number in lower case (stockProblem; the pick list, round 2, 1 Dec
  * 2026): MMS's stock less what this product's batches used of each lot (a terminated batch's returns given back; weights
- * taken from MMS dispensing are already off the lot in MMS), and no more than MMS's stock after the use by every TrueBatch
- * product when MMS gives it. `here`: a step's own use is not counted twice. A lot without stock or unit in MMS: absent.
+ * taken from MMS dispensing are already off the lot in MMS) and (round 3) what the other TrueBatch products use of it now
+ * (`others`), and no more than MMS's stock after the use by every TrueBatch product when MMS gives it. `here`: a step's
+ * own use is not counted twice. A lot without stock or unit in MMS: absent.
  */
 async function lotsLeft(q: Sql | Tx, lots: readonly { lotNumber: string; stock?: string | null; unit?: string | null; stockAfterUse?: string | null }[],
-  here?: { batch: LoadedBatch; step: string }): Promise<Map<string, { left: Dec; stock: Dec; used: Dec; all: Dec | null }>> {
+  here?: { batch: LoadedBatch; step: string }, others: ReadonlyMap<string, Dec> = new Map()): Promise<Map<string, { left: Dec; stock: Dec; used: Dec; others: Dec; all: Dec | null }>> {
   const want = new Map(lots.filter((x) => x.stock && x.unit).map((x) => [x.lotNumber.toLowerCase(), { lot: x, used: new Dec(0), mine: new Dec(0) }]));
-  const out = new Map<string, { left: Dec; stock: Dec; used: Dec; all: Dec | null }>();
+  const out = new Map<string, { left: Dec; stock: Dec; used: Dec; others: Dec; all: Dec | null }>();
   if (!want.size) return out;
   const ids = await q<{ id: number }[]>`select distinct batch_id::int as id from step_events
     where kind in ('value', 'corrected') and lower(payload->'values'->>'lot') = any(${[...want.keys()]})`;
@@ -589,9 +615,10 @@ async function lotsLeft(q: Sql | Tx, lots: readonly { lotNumber: string; stock?:
   }
   for (const [k, w] of want) {
     const stock = new Dec(w.lot.stock!);
-    const own = Dec.max(stock.minus(w.used), 0);
+    const elsewhere = others.get(k) ?? new Dec(0);
+    const own = Dec.max(stock.minus(w.used).minus(elsewhere), 0);
     const all = w.lot.stockAfterUse ? Dec.max(new Dec(w.lot.stockAfterUse).plus(w.mine), 0) : null;
-    out.set(k, { left: all && all.lte(own) ? all : own, stock, used: w.used, all });
+    out.set(k, { left: all && all.lte(own) ? all : own, stock, used: w.used, others: elsewhere, all });
   }
   return out;
 }
@@ -844,8 +871,12 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     const v = b && key ? openSteps(b.doc, b.events, b.now).steps.find((x) => x.id === keyId(key)) : undefined;
     const issued = v?.values.issued;
     const need = b && v ? stepNeed(b.doc, v) ?? (typeof issued === 'object' && !Array.isArray(issued) && 'value' in issued && issued.unit ? { value: issued.value, unit: issued.unit } : undefined) : undefined;
-    const left = await lotsLeft(sql, r.value, b && v ? { batch: b, step: v.id } : undefined);
-    const lots = r.value.map(({ stock, unit, stockAfterUse, ...lot }) => {
+    // Loop round 3b: a charge step is offered only the lots its line's weighing took in this batch (pulled, not picked).
+    const charged = b && v && findBlock(b.doc.stages[v.key.stage]!.steps[v.key.step]!.block)?.gmp === 'charge-in'
+      ? chargeLots(b.doc, openSteps(b.doc, b.events, b.now).steps, v.key, isWeighing) : null;
+    const offered = charged ? r.value.filter((x) => charged.lots.some((y) => y.toLowerCase() === x.lotNumber.toLowerCase())) : r.value;
+    const left = await lotsLeft(sql, offered, b && v ? { batch: b, step: v.id } : undefined, await othersUse(app, offered.map((x) => x.lotNumber), offered));
+    const lots = offered.map(({ stock, unit, stockAfterUse, ...lot }) => {
       const l = left.get(lot.lotNumber.toLowerCase());
       const n = need && unit ? inLotUnit(need, unit) : null;
       return { ...lot, left: l ? l.left.toString() : null, unit: l ? unit ?? null : null, need: l && n ? n.toString() : null };
@@ -1001,6 +1032,8 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
       if (id === null || key === null || !body.success) return reply.code(400).send({ error: 'invalid', problems: body.error?.issues.map((i) => `${i.path.join('.')}: ${i.message}`) ?? [] });
       const b = body.data as { proof?: string; contentHash?: string; reason?: string; text?: string; reference?: string; values?: Record<string, unknown>; trained?: boolean };
       const user = req.user!;
+      // Loop round 3: MMS's lock of a lot this action issues from, released once the transaction has committed (stockProblem).
+      const held: Held = [];
       try {
         const signer = rule.meaning ? await authenticateSigner(sql, app.proofKey, user, { proof: b.proof! }, { objectType: 'batch', objectId: id, meaning: rule.meaning }) : null;
         return await sql.begin(async (tx) => {
@@ -1044,7 +1077,7 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
             const values = { ...withoutKeys(v.values, typed.cleared), ...typed.values };
             payload = { values: typed.values, ...(typed.cleared.length ? { cleared: typed.cleared } : {}), results: evaluate(l.doc, l.events, key, values, uses), uses,
               ...(Object.keys(typed.source).length ? { source: typed.source } : {}) };
-            const no = await stockProblem(app, tx, l, v, values, payload.results as Record<string, Stored>, { ...withoutKeys(v.source, typed.cleared), ...typed.source });
+            const no = await stockProblem(app, tx, l, v, values, payload.results as Record<string, Stored>, { ...withoutKeys(v.source, typed.cleared), ...typed.source }, held);
             if (no) throw new StepError(409, 'not_in_stock', [no]);
             // Fix 30 Nov 2026: a value recorded over another while the step is out of limits needs a reason; the first value
             // stays in the record (a corrected out-of-limit reading). Otherwise a record carries no reason.
@@ -1056,7 +1089,7 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
             if (change.fields.length) payload.outOfLimits = change.out;
             else if (action === 'record') delete b.reason;
           }
-          if (action === 'done') { const no = await stockProblem(app, tx, l, v, v.values, v.results, v.source); if (no) throw new StepError(409, 'not_in_stock', [no]); }
+          if (action === 'done') { const no = await stockProblem(app, tx, l, v, v.values, v.results, v.source, held); if (no) throw new StepError(409, 'not_in_stock', [no]); }
           // Dispensing in MMS: the weighings taken are still MMS's (none added or cancelled there since).
           if (action === 'done') { const no = await dispenseChanged(app, l.doc, v, l.batch.batchNo); if (no) throw new StepError(409, 'dispense_changed', [no]); }
           // Signed again after an input changed: the results worked out again, as shown, are stored with the signature.
@@ -1109,6 +1142,8 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
         });
       } catch (e) {
         return send(reply, e);
+      } finally {
+        for (const release of held) await release();
       }
     });
   }

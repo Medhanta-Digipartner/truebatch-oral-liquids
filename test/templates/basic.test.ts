@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { t1Difference, t2Total, t3PercentOfTarget, t4Accountability, t5PercentChange, t6Ratio, t21LesserGreater } from '../../shared/templates/basic.js';
 import { ok, refused } from './helpers.js';
+import { countWords } from '../../shared/engine/stock.js';
 
 describe('T1 Difference', () => {
   it.each([
@@ -18,6 +19,14 @@ describe('T1 Difference', () => {
 
   it('T1: shows the worked line', () => {
     expect(ok(t1Difference({ a: '52.400 kg', b: '2.100 kg' })).shown).toBe('52.400 kg − 2.100 kg = 50.300 kg');
+  });
+
+  it('T1: a count back as written (loop round 3: "1500 g − 150 g = 1350.00 g"; "6 units − 1 unit")', () => {
+    expect(ok(t1Difference({ a: '1500 g', b: '150 g', asWritten: true })).shown).toBe('1500 g − 150 g = 1350 g');
+    expect(ok(t1Difference({ a: '1.5 kg', b: '0.15 kg', asWritten: true })).shown).toBe('1.5 kg − 0.15 kg = 1.35 kg');
+    expect(ok(t1Difference({ a: '1.5 kg', b: '150 g', asWritten: true })).shown).toBe('1.5 kg − 150 g = 1.350 kg');
+    expect(countWords(ok(t1Difference({ a: { value: '6', unit: 'units' }, b: { value: '1', unit: 'units' }, asWritten: true })).shown, 'nos')).toBe('6 nos − 1 nos = 5 nos');
+    expect(countWords('6 units − 1 unit = 5 units', 'units')).toBe('6 units − 1 unit = 5 units');
   });
 
   it('T1: effervescent drying end point (formulation 43): inlet 60 °C − exhaust 59.4 °C = 0.6 °C ≤ 1 °C', () => {

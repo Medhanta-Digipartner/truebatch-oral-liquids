@@ -356,8 +356,9 @@ describe('the weighing step takes MMS\'s weighings (link on)', () => {
     expect((await done(b.id, '0.1.0.1')).statusCode).toBe(200);
     expect((await published(b.batchNo)).find((x) => x.line_key === 'pvp')!.dispensed).toBe(true);
     // material_use_v1 counts the weighing once, as before (the lot and the net).
-    const use = await t.owner.unsafe<{ lot_number: string; quantity: string }[]>(`select lot_number, quantity::text from ${t.schema}_report.material_use_v1 where batch_number = $1`, [b.batchNo]);
-    expect(use).toEqual([{ lot_number: 'PVP-1', quantity: '1' }]);
+    // Loop round 3: from_mms tells the other TrueBatch products MMS already took it off the lot (not counted twice).
+    const use = await t.owner.unsafe<{ lot_number: string; quantity: string; from_mms: boolean }[]>(`select lot_number, quantity::text, from_mms from ${t.schema}_report.material_use_v1 where batch_number = $1`, [b.batchNo]);
+    expect(use).toEqual([{ lot_number: 'PVP-1', quantity: '1', from_mms: true }]);
   });
 
   it('a target of the lot: MMS must weigh that lot; out of tolerance (decided by QA in MMS) the step\'s own deviation rule holds, with QA\'s decision in the record', async () => {

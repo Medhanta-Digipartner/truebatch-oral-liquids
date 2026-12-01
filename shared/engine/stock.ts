@@ -62,6 +62,14 @@ export function unitName(unit: string, stockUnit?: string | null): string {
   return p.value === '1' ? p.unit : unit;
 }
 /**
+ * A count line in master data's name for the unit, one word throughout (loop round 3, 1 Dec 2026: "6 nos − 1 unit = 5
+ * nos"): "units", and a count of one in the singular ("1 unit"), read as master data names the unit ("6 nos − 1 nos = 5 nos").
+ */
+export function countWords(text: string, stockUnit?: string | null): string {
+  const name = unitName('units', stockUnit);
+  return name === 'units' ? text : text.replace(/\bunits\b/g, name).replace(/(\d) unit\b/g, `$1 ${name}`);
+}
+/**
  * A packing material's quantity per pack in words (owner's confirmation run, 17 Nov 2026): a count used less than once
  * per pack reads "1 carton per 10 packs", "1 shipper per 500 packs", not "0.1 nos"; else "2 nos per pack", "0.12 m per pack".
  */
@@ -205,4 +213,33 @@ export function inLotUnit(q: Q, lotUnit: string): Dec | null {
   const to = UNIT[lotUnit.trim().toLowerCase()];
   if (!from || !to || from[0] !== to[0]) return null;
   return new Dec(q.value).times(new Dec(10).pow(from[1] - to[1]));
+}
+
+/** The formula line a step names ({ formula: key } in its settings), if any. */
+const formulaOf = (st: Step | undefined): string | undefined => {
+  for (const x of Object.values(st?.settings ?? {})) if (x && typeof x === 'object' && 'formula' in x && typeof x.formula === 'string') return x.formula;
+  return undefined;
+};
+/**
+ * Loop round 3b (1 Dec 2026, TA260013: weighed lot O26-0018, "Lot charged: O26-0008" accepted): a charge step charges
+ * what was dispensed for its formula line in this batch, so its lot is one of the lots the line's weighing steps took
+ * (pulled from them, never picked from MMS's list); another lot is refused, and so is a charge before any of the line's
+ * weighings has a lot. A line the master weighs nowhere (null) is not compared. `chargeLots`: the lots it may take.
+ */
+export function chargeLots(doc: MasterDoc, steps: readonly StepView[], key: { stage: number; step: number }, isWeighing: (block: { id: string; version: number }) => boolean): { line: string; lots: string[] } | null {
+  const st = doc.stages[key.stage]?.steps[key.step];
+  const line = formulaOf(st);
+  if (!line) return null;
+  const weighs = doc.stages.flatMap((s) => s.steps).filter((x) => isWeighing(x.block) && formulaOf(x) === line);
+  if (!weighs.length) return null;
+  const lots = steps.filter((v) => { const x = doc.stages[v.key.stage]?.steps[v.key.step]; return !!x && isWeighing(x.block) && formulaOf(x) === line && typeof v.values.lot === 'string'; })
+    .map((v) => String(v.values.lot));
+  const m = materialLines(doc).find((l) => l.key === line);
+  return { line: m ? `${m.code} ${m.name}` : line, lots: [...new Set(lots.map((x) => x.trim()))] };
+}
+export function chargeLotRefusal(c: { line: string; lots: string[] } | null, lot: string): string | null {
+  if (!c) return null;
+  if (!c.lots.length) return `No lot of ${c.line} has been weighed in this batch yet: weigh it first, then charge the lot weighed.`;
+  if (c.lots.some((x) => x.toLowerCase() === lot.trim().toLowerCase())) return null;
+  return `Lot ${lot} was not dispensed for ${c.line} in this batch: the weighing took lot ${c.lots.join(', ')}. Charge the lot weighed.`;
 }

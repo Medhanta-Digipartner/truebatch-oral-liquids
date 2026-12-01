@@ -136,16 +136,45 @@ type LotRow = { lot_number: string; material_master_id: string | null; material_
 const lotOf = (r: LotRow, tests: LotTest[] = []): LotRead => ({ lotNumber: r.lot_number, materialMasterId: r.material_master_id, materialCode: r.material_code,
   status: r.status, expiryDate: r.expiry_date, retestDate: r.retest_date, qcReportRef: r.qc_report_ref, dataAsOf: r.data_as_of, tests });
 const LOT_COLS = `lot_number, material_master_id::text, material_code, status, expiry_date::text, retest_date::text, qc_report_ref, data_as_of::text`;
+async function readLot(q: Sql, v: View, lotNumber: string): Promise<LotRead | null> {
+  // stock, unit and stock_after_use through to_jsonb: the columns when MMS's view has them, null on a view from before they were appended.
+  const [r] = await q<(LotRow & { stock: string | null; unit: string | null; stock_after_use: string | null })[]>`select ${q.unsafe(LOT_COLS)},
+      to_jsonb(l) ->> 'stock' as stock, to_jsonb(l) ->> 'unit' as unit, to_jsonb(l) ->> 'stock_after_use' as stock_after_use
+    from ${v('lot_v1')} l where lot_number = ${lotNumber} and kind = 'material' limit 1`;
+  if (!r) return null;
+  const tests = await q<{ test: string; value: string | null; unit: string | null; basis: string | null; report_ref: string | null }[]>`
+    select test, value::text, unit, basis, report_ref from ${v('lot_test_v1')} where lot_number = ${lotNumber} and value is not null`;
+  return { ...lotOf(r, tests.map((t) => ({ test: t.test, value: t.value, unit: t.unit, basis: t.basis, reportRef: t.report_ref }))), stock: r.stock, unit: r.unit, stockAfterUse: r.stock_after_use };
+}
+/**
+ * Loop round 3 (1 Dec 2026, a lot at −0.428 kg: Capsules Packing issued its last 0.455 kg 9 s after Tablets Packing):
+ * the one lock every product that takes stock off an MMS lot holds while it checks and books an issue, so no two issues
+ * can both pass on the last stock. A database cannot lock another database, so the lock is MMS's, in MMS's database
+ * (a session advisory lock on the lot number, the key every TrueBatch edition and MMS use), taken on a connection kept
+ * for it; the lot is read again on that connection. The caller keeps it until its own transaction has committed, then
+ * calls release. A lock not given in time (another product holds the lot that long) answers 'down'.
+ */
+export const LOT_LOCK_KEY = (lotNumber: string) => `medhanta-lot:${lotNumber.trim().toLowerCase()}`;
+export interface LotLock { lot: LotRead | null; release: () => Promise<void> }
 export const mmsClient = (l: Link) => ({
-  lot: (lotNumber: string) => l.read(async (q, v) => {
-    // stock, unit and stock_after_use through to_jsonb: the columns when MMS's view has them, null on a view from before they were appended.
-    const [r] = await q<(LotRow & { stock: string | null; unit: string | null; stock_after_use: string | null })[]>`select ${q.unsafe(LOT_COLS)},
-        to_jsonb(l) ->> 'stock' as stock, to_jsonb(l) ->> 'unit' as unit, to_jsonb(l) ->> 'stock_after_use' as stock_after_use
-      from ${v('lot_v1')} l where lot_number = ${lotNumber} and kind = 'material' limit 1`;
-    if (!r) return null;
-    const tests = await q<{ test: string; value: string | null; unit: string | null; basis: string | null; report_ref: string | null }[]>`
-      select test, value::text, unit, basis, report_ref from ${v('lot_test_v1')} where lot_number = ${lotNumber} and value is not null`;
-    return { ...lotOf(r, tests.map((t) => ({ test: t.test, value: t.value, unit: t.unit, basis: t.basis, reportRef: t.report_ref }))), stock: r.stock, unit: r.unit, stockAfterUse: r.stock_after_use };
+  lot: (lotNumber: string) => l.read((q, v) => readLot(q, v, lotNumber)),
+  lockLot: (lotNumber: string) => l.read(async (q, v): Promise<LotLock> => {
+    const c = await q.reserve();
+    try {
+      await c`select pg_advisory_lock(hashtextextended(${LOT_LOCK_KEY(lotNumber)}, 0))`;
+    } catch (e) {
+      c.release();
+      throw e;
+    }
+    const release = async () => {
+      try { await c`select pg_advisory_unlock(hashtextextended(${LOT_LOCK_KEY(lotNumber)}, 0))`; } catch { /* the session ends the lock too */ } finally { c.release(); }
+    };
+    try {
+      return { lot: await readLot(c as unknown as Sql, v, lotNumber), release };
+    } catch (e) {
+      await release();
+      throw e;
+    }
   }),
   // Dispensing in MMS (owner, 29 Nov 2026): MMS's weighings against one line of a batch (report.dispense_v1, one row per
   // weighing, several per line; cancelled ones too, the app leaves them out). 'none': MMS publishes no dispense_v1, or
@@ -290,6 +319,36 @@ export const limsClient = (l: Link) => ({
       ipcField: r.ipc_field, ipcCode: r.ipc_code }))),
 });
 
+// ---- Loop round 3 (1 Dec 2026): the other TrueBatch products' live use of an MMS lot (their report.material_use_v1),
+// counted with this product's own when a lot is issued, so an issue never takes what another product used minutes ago
+// and MMS has not read yet. Each is read through its own link <PRODUCT>_DATABASE_URL (the platform writes it while the
+// manifest reads that product's material_use_v1); a product not linked, or not answering, is named in `off` and only
+// MMS's lot_v1.stock_after_use (its read of every product, about once a minute) stands for it. A use taken from MMS
+// dispensing (from_mms, appended to the process editions' view) is already off MMS's stock and is not counted again.
+export const TRUEBATCH_PRODUCTS: Record<string, string> = {
+  truebatch: 'TrueBatch Tablets', truebatch_packing: 'TrueBatch Tablets Packing', truebatch_capsules: 'TrueBatch Capsules',
+  truebatch_capsules_packing: 'TrueBatch Capsules Packing', truebatch_liquids: 'TrueBatch Oral Liquids', truebatch_liquids_packing: 'TrueBatch Oral Liquids Packing',
+  truebatch_api: 'TrueBatch API', truebatch_injectables: 'TrueBatch Injectables', truebatch_injectables_packing: 'TrueBatch Injectables Packing',
+};
+export interface SiblingUse { product: string; quantity: string; unit: string }
+export interface Sibling { product: string; link: Link }
+export const siblingsClient = (siblings: readonly Sibling[]) => ({
+  products: siblings.map((x) => x.product),
+  /** What the other products used of a lot now (not taken from MMS dispensing), and the products not read (off or down). */
+  usesOf: async (lotNumber: string): Promise<{ uses: SiblingUse[]; off: string[] }> => {
+    const uses: SiblingUse[] = [];
+    const off: string[] = [];
+    for (const { product, link: l } of siblings) {
+      const r = await l.read(async (q, v) => q<{ quantity: string; unit: string }[]>`
+        select quantity::text, unit from ${v('material_use_v1')} m
+        where lower(lot_number) = lower(${lotNumber}) and coalesce(to_jsonb(m) ->> 'from_mms', 'false') <> 'true' and quantity is not null limit 5000`);
+      if (r.state === 'ok') uses.push(...r.value.map((x) => ({ product, quantity: x.quantity, unit: x.unit })));
+      else off.push(product);
+    }
+    return { uses, off };
+  },
+});
+
 export interface Links {
   deviations: ReturnType<typeof deviationsClient>;
   qms: ReturnType<typeof qmsClient>;
@@ -298,10 +357,13 @@ export interface Links {
   truebatch_liquids: ReturnType<typeof truebatchClient>;
   recruitment: ReturnType<typeof recruitmentClient>;
   lims: ReturnType<typeof limsClient>;
+  siblings: ReturnType<typeof siblingsClient>;
 }
 /** The links, from their connections (null: absent). `schema` lets tests point a provider at its own schema. */
-export function links(c: Partial<Record<Provider, Sql | null>> = {}, schema: Partial<Record<Provider, string>> = {}): Links {
+export function links(c: Partial<Record<Provider, Sql | null>> = {}, schema: Partial<Record<Provider, string>> = {},
+  siblings: readonly { product: string; sql: Sql | null; schema?: string }[] = []): Links {
   return {
+    siblings: siblingsClient(siblings.map((x) => ({ product: x.product, link: link('truebatch_liquids', x.sql, x.schema) }))),
     deviations: deviationsClient(link('deviations', c.deviations ?? null, schema.deviations)),
     qms: qmsClient(link('qms', c.qms ?? null, schema.qms)),
     logbook: logbookClient(link('logbook', c.logbook ?? null, schema.logbook)),

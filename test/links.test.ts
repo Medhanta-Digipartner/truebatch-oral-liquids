@@ -328,8 +328,15 @@ describe('TL-12 MMS: only released, in-date lots of the material; certificate va
         .toEqual(['The lot expired or passed its retest date on 31 Jan 2020: it may not be used.']);
       expect(await problems(record(b.id, '0.1.1.1', { ...charge, 'lot.released': 'no', 'lot.expiry': '2099-01-31' })))
         .toEqual(['Lot charged: the label says RELEASED (approved by QC): if not, do not use it; use another, or raise a deviation.']);
+      // Loop round 3b (TA260013): a charge takes the lot its line's weighing took (API-OK), typed by hand too.
+      expect(await problems(record(b.id, '0.1.1.1', { ...charge, lot: 'API-ASIS', ...handLabels('lot', 'lot') })))
+        .toEqual(expect.arrayContaining([expect.stringMatching(/^Lot API-ASIS was not dispensed for .+ in this batch: the weighing took lot API-OK\. Charge the lot weighed\.$/)]));
       expect((await record(b.id, '0.1.1.1', { ...charge, ...handLabels('lot', 'lot') })).statusCode).toBe(200);
     } finally { await restore(S.mms); }
+    // The charge step's pick list offers only the lot weighed for its line.
+    const offered = (await as('asha', 'GET', `/api/mms/lots?material=mat-api&batch=${b.id}&step=0.1.1.1`)).json() as { lots: { lotNumber: string }[] };
+    expect(offered.lots.map((l) => l.lotNumber)).toEqual(['API-OK']);
+    expect(await problems(record(b.id, '0.1.1.1', { lot: 'API-ASIS' }))).toEqual([expect.stringMatching(/^Lot API-ASIS was not dispensed for /)]);
     const s = await stepOf(b.id, '0.1.1.1');
     expect(s.source.lot).toEqual({ from: 'hand', link: 'mms', state: 'down' });
     expect(s.values).toMatchObject({ 'lot.released': 'yes', 'lot.expiry': '2099-12-31' });
@@ -721,7 +728,7 @@ describe('the views TrueBatch publishes', () => {
     await e(0, 'corrected', { values: { tare: { value: '0.502', unit: 'kg' } }, results: { net: net('10.150') }, reason: 'Tare misread' }, '2026-11-15 08:20+00');
     expect(await rows()).toMatchObject([{ lot_number: 'API-L1', quantity: '10.150', status: 'corrected' }]);
     expect(await columns('material_use_v1')).toEqual(['batch_number text', 'lot_number text', 'material_code text', 'material_master_id text', 'quantity numeric', 'unit text',
-      'dispensed_at timestamp with time zone', 'step text', 'event_id bigint', 'status text', 'read_at timestamp with time zone', 'data_as_of timestamp with time zone', 'step_name text']);
+      'dispensed_at timestamp with time zone', 'step text', 'event_id bigint', 'status text', 'read_at timestamp with time zone', 'data_as_of timestamp with time zone', 'step_name text', 'from_mms boolean']);
   });
 
   it('material_use_v1 gives MMS the quantity in the material\'s unit in master data, read at signing: grams exactly in kg; without it, the step\'s unit', async () => {

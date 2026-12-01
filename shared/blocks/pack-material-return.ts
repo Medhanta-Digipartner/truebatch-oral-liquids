@@ -16,6 +16,6 @@ export const packMaterialReturn: Block = {
     { name: 'issued', label: 'Quantity issued', kind: 'quantity' },
   ],
   calcs: [
-    { name: 'used', label: 'Used (issued less returned)', template: 'T1', args: { a: '$issued', b: '$returned', names: ['quantity issued', 'quantity returned'] } },
+    { name: 'used', label: 'Used (issued less returned)', template: 'T1', args: { a: '$issued', b: '$returned', names: ['quantity issued', 'quantity returned'], asWritten: true } },
   ],
 };

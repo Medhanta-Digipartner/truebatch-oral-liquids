@@ -19,6 +19,9 @@ export interface T1Input {
   readonly allowNegative?: boolean;
   readonly names?: readonly [string, string];
   readonly limit?: Limit;
+  /** Loop round 3 (1 Dec 2026, count back "1500 g − 150 g = 1350.00 g"): a count or weight as written (issued less
+   *  returned): the difference at the decimals its two values were written with, never padded to the unit's. */
+  readonly asWritten?: boolean;
 }
 
 /** T1 Difference: a − b (gross − tare is the common case). Temperatures give a temperature difference. */
@@ -48,7 +51,7 @@ export function t1Difference(i: T1Input): Outcome {
     // Loop round 1 (30 Nov 2026, TL260010: "0.09028 kg − 0.05 kg = 0.040 kg"): the difference keeps the decimals its
     // readings were written with (in its own unit), so a small weighing is not cut to the unit's decimals.
     const written = a.unit.symbol === unit && b.unit.symbol === unit ? Math.max(...[a.text, b.text].map((x) => (/^-?\d+\.(\d+)/.exec(x)?.[1]?.length ?? 0))) : 0;
-    const dp = i.decimals ?? Math.max(defaultDecimals(unit), Math.min(written, 6), 0);
+    const dp = i.decimals ?? (i.asWritten && a.unit.symbol === unit && b.unit.symbol === unit ? Math.min(written, 6) : Math.max(defaultDecimals(unit), Math.min(written, 6), 0));
     return { ok: true, value, unit, shown: `${a.text} − ${b.text} = ${show(value, unit, dp)}`, ...checkOf(value, unit, i.limit) };
   });
 }

@@ -17,7 +17,7 @@ import { lineQuantity } from '../../../shared/engine/values.js';
 import { plantText } from '../../../shared/plant-time.js';
 import { dispensingRooms, emptyNote, inLogbook, machineRefusal, roomRefusal } from '../../../shared/engine/picks.js';
 import { materialLines } from '../../../shared/master/schema.js';
-import { perPackText, unitName } from '../../../shared/engine/stock.js';
+import { countWords, perPackText, unitName } from '../../../shared/engine/stock.js';
 import { counts, WEIGHED } from '../../../shared/engine/dispense.js';
 import { neededText, tickText, trainingOf, trainingText, type Skill, type Training } from '../../../shared/engine/training.js';
 
@@ -525,13 +525,14 @@ function TrainingCheck({ skill, read, ticked, onTick }: { skill: Skill; read: Tr
 function ResultCard({ label, r, mdUnit, big, stop, terminated }: { label: string; r: Stored; mdUnit?: string | null; big?: boolean; stop?: boolean; terminated?: boolean }) {
   if (!r.ok) return <div className="result warn"><div className="rh"><span>{label}</span></div><div className="shown">{r.message}</div></div>;
   const t = tone(r);
-  const h = headline(r)?.replace(/\bunits\b/g, unitName('units', mdUnit)) ?? null;
+  const head = headline(r);
+  const h = head === null ? null : countWords(head, mdUnit);
   // The stop check of a repeat-until round is not a failure until the rounds run out (the server says which: notYet).
   const cls = stop && t === 'bad' ? '' : t ?? '';
   // The chip is the one verdict: the worked lines lose theirs (owner, 17 Nov 2026).
   // A count in master data's name for the material's unit (nos), as its fields.
   // The card's title is the question: the line does not say it twice ("Filling finished: finished" reads "finished").
-  const shown = (x: string) => plantText(withoutVerdict(stop ? notYetText(x, terminated) : x)).replace(/\bunits\b/g, unitName('units', mdUnit))
+  const shown = (x: string) => countWords(plantText(withoutVerdict(stop ? notYetText(x, terminated) : x)), mdUnit)
     .replace(new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `), '');
   const word = t === 'ok' ? 'Within limits' : t === 'bad' ? (stop ? (terminated ? 'Not reached' : 'Not yet: repeat') : 'Out of limits') : t === 'warn' ? 'Alert' : null;
   const worked = <>{shown(workedLine(r))}{r.check && r.check.shown !== r.shown ? <><br />{shown(r.check.shown)}</> : null}</>;

@@ -4,7 +4,7 @@
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces.js';
 import { findBlock, type Block } from '../shared/blocks/index.js';
 import { materialLines, type Step } from '../shared/master/schema.js';
-import { batchText, packText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, headline, limitOf, withoutVerdict, workedLine, statusWords, CERTIFICATE, handWhy, perPackText, trainingOf, trainingText, trainingTyped, skillText, bulkCheckedText, bulkNotCheckedText, bulkOpenText, qcReportText, requestWords, roomLines, ROOM_CLEARANCE, type BulkDeviations, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
+import { batchText, packText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, countWords, headline, limitOf, withoutVerdict, workedLine, statusWords, CERTIFICATE, handWhy, perPackText, trainingOf, trainingText, trainingTyped, skillText, bulkCheckedText, bulkNotCheckedText, bulkOpenText, qcReportText, requestWords, roomLines, ROOM_CLEARANCE, type BulkDeviations, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value } from '../shared/engine/index.js';
 import type { LoadedBatch } from './routes/batches.js';
 import { pageFrame, plant, runs } from './pdf.js';
 import { plantText } from '../shared/plant-time.js';
@@ -114,12 +114,12 @@ export function batchRecordDoc(r: RecordInput, by: string, printedAt = new Date(
     small(steps.filter((v) => naming(v, m.key, 'printed-reconciliation')).map((v) => {
       const rec = v.results.reconciliation;
       if (!rec?.ok) return notYet('reconciled');
-      const shown = withoutVerdict(rec.shown).replace(/\bunits\b/g, unitName('units', r.units?.get(m.materialItemId)));
+      const shown = countWords(withoutVerdict(rec.shown), r.units?.get(m.materialItemId));
       return `${shown}: ${checksOf(rec).every(([, c]) => c.pass) ? 'PASS' : 'FAIL'}`;
     }).join('\n') || (m.printed ? notYet('reconciled') : steps.filter((v) => naming(v, m.key, 'pack-material-return')).map((v) => {
       // Loop round 2 (1 Dec 2026): a material that is not printed is counted back; what was used is issued less returned.
       const used = v.results.used;
-      return used?.ok ? `Issued − returned = used: ${used.shown.replace(/\bunits\b/g, unitName('units', r.units?.get(m.materialItemId)))}` : notYet('counted back');
+      return used?.ok ? `Issued − returned = used: ${countWords(used.shown, r.units?.get(m.materialItemId))}` : notYet('counted back');
     }).join('\n') || '—')),
   ])));
 
@@ -278,7 +278,7 @@ function resultLines(block: Block, st: Step, v: StepView, who: (id: number | nul
     const checks = checksOf(r);
     // A round whose stop check is not reached yet is not out of limits: the rounds go on.
     const notYet = name === v.notYet;
-    const counted = (t: string) => t.replace(/\bunits\b/g, unitName('units', stockUnit));
+    const counted = (t: string) => countWords(t, stockUnit);
     const text = (t: string) => counted(plantText(notYet ? notYetText(t, terminated) : t, true));
     // A check's worked line may start with its own question ("Packing finished: no", "Line clear after packing: …"):
     // the label is not said twice.

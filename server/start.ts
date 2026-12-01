@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { buildApp } from './app.js';
-import { loadConfig } from './config.js';
+import { loadConfig, siblingUrls } from './config.js';
 import { connect } from './db.js';
 import { oidcSignOn } from './signon.js';
 import { sqlMaster } from './master.js';
 import { scheduleLate } from './late.js';
-import { links } from './links.js';
+import { links, TRUEBATCH_PRODUCTS } from './links.js';
 import { isDemo } from './demo.js';
 import type { Product } from './product.js';
 
@@ -23,7 +23,9 @@ export async function start(product: Product, webRoot?: string) {
   const providers = { deviations: linked(config.DEVIATIONS_DATABASE_URL), qms: linked(config.QMS_DATABASE_URL),
     logbook: linked(config.LOGBOOK_DATABASE_URL), mms: linked(config.MMS_DATABASE_URL), truebatch_liquids: linked(config.LIQUIDS_LINK_URL),
     recruitment: linked(config.RECRUITMENT_DATABASE_URL), lims: linked(config.LIMS_DATABASE_URL) };
-  const app = await buildApp({ sql, signOn, proofKey, master: sqlMaster(md), links: links(providers), logger: true, cookieSecure: config.COOKIE_SECURE,
+  // Loop round 3: the other TrueBatch products' live material use (counted when a lot is issued).
+  const siblings = Object.entries(siblingUrls(process.env, product, Object.keys(TRUEBATCH_PRODUCTS))).map(([p, url]) => ({ product: p, sql: linked(url) }));
+  const app = await buildApp({ sql, signOn, proofKey, master: sqlMaster(md), links: links(providers, {}, siblings), logger: true, cookieSecure: config.COOKIE_SECURE,
     batchPrefix: config.BATCH_PREFIX, product, webRoot, demo: isDemo() });
 
   await app.listen({ port: config.PORT, host: config.HOST });
@@ -37,6 +39,7 @@ export async function start(product: Product, webRoot?: string) {
       await sql.end();
       await md.end();
       for (const p of Object.values(providers)) await p?.end();
+      for (const p of siblings) await p.sql?.end();
       process.exit(0);
     });
   }
