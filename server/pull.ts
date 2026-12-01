@@ -4,7 +4,7 @@ import type { Block, BlockField } from '../shared/blocks/index.js';
 import { materialLines, type FormulaLine, type MasterDoc, type PackMaterial, type Step } from '../shared/master/schema.js';
 import { CERTIFICATE, PROVIDER_NAME, bulkIssueProblem, bulkLeft, clauses, readValue, type BulkIssue, type Provider, type Source, type Value } from '../shared/engine/index.js';
 import { LOT_USABLE } from './links.js';
-import { coaRefusal, coaText, fieldRefusal, inProcessFit, inProcessText, isPick, requestWords, requestFits, resultRefusal, resultText, sameUnit, type Coa, type CoaFor, type QcResult } from '../shared/engine/lims.js';
+import { coaRefusal, coaText, fieldRefusal, inProcessFit, inProcessText, inProcessUnit, isPick, requestWords, requestFits, resultRefusal, resultText, sameUnit, type Coa, type CoaFor, type QcResult } from '../shared/engine/lims.js';
 import type { LinkState } from '../shared/engine/links.js';
 import { plantDate } from '../shared/plant-time.js';
 
@@ -245,14 +245,17 @@ export type InProcessFor = { batchNo: string; productCode: string; request: stri
  * same step, in any of `units` (each field checks its own fit). `taken`: results another round of the step picked
  * already (one result fills one round). Each result keeps the request it was sampled for.
  */
-export async function usableInProcess(app: FastifyInstance, want: InProcessFor, units: string[], taken: ReadonlySet<string> = new Set()): Promise<{ link: LinkState; results: QcResult[] }> {
+export async function usableInProcess(app: FastifyInstance, want: InProcessFor, units: string[], taken: ReadonlySet<string> = new Set()): Promise<{ link: LinkState; results: QcResult[]; approved: boolean }> {
   const c = await usableCoas(app, { kind: 'PRODUCT', ...want });
-  if (c.link !== 'ok' || !c.coas.length) return { link: c.link, results: [] };
+  if (c.link !== 'ok' || !c.coas.length) return { link: c.link, results: [], approved: false };
   const r = await app.links.lims.results(c.coas.map((x) => x.coaId));
-  if (r.state !== 'ok') return { link: r.state, results: [] };
+  if (r.state !== 'ok') return { link: r.state, results: [], approved: false };
   const requestOf = new Map(c.coas.map((x) => [x.coaId, x.requestId ?? null]));
-  return { link: 'ok', results: r.value.map((x) => ({ ...x, requestId: x.requestId ?? requestOf.get(x.coaId) ?? null }))
-    .filter((x) => requestOf.has(x.coaId) && requestFits(x.requestId, want.request) && !taken.has(x.resultId) && units.some((u) => sameUnit(x.unit, u))) };
+  const mine = r.value.map((x) => ({ ...x, requestId: x.requestId ?? requestOf.get(x.coaId) ?? null }))
+    .filter((x) => requestOf.has(x.coaId) && requestFits(x.requestId, want.request));
+  // Loop round 3 (B6): `approved`: QC approved a report of this request (the screen then never says "not yet approved");
+  // a content uniformity's AV has no unit in QLIMS: it fits a field in % (inProcessUnit).
+  return { link: 'ok', approved: mine.length > 0, results: mine.filter((x) => !taken.has(x.resultId) && units.some((u) => inProcessUnit(x, u))) };
 }
 
 /**

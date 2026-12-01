@@ -11,7 +11,7 @@ import { FieldInput, type InProcessPicks, type QcPick } from './Fields.js';
 import { DemoSkip } from './DemoSkip.js';
 import { ReasonDialog } from './ReasonDialog.js';
 import { CERTIFICATE, fieldLabel, handEntered, LINK_OF } from '../../../shared/engine/links.js';
-import { answersField, inProcessFit, ipcCodes, labAsked, labRequestId, sameUnit } from '../../../shared/engine/lims.js';
+import { answersField, inProcessFit, inProcessUnit, ipcCodes, labAsked, labRequestId, sameUnit } from '../../../shared/engine/lims.js';
 import { askedFields, cutShort, limitedFields, notYetText } from '../../../shared/engine/batch.js';
 import { lineQuantity } from '../../../shared/engine/values.js';
 import { plantText } from '../../../shared/plant-time.js';
@@ -106,7 +106,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
   // hand is picked from the lot's approved CoAs. Null while LIMS is absent or down: typed as before.
   // Round 41: every QC field of the step, each in its own unit, in one read (not only the first one).
   const qcUnits = [...new Set(block.fields.filter((f) => f.qc === true).map((f) => unitOf(f, st)))];
-  const limsResults = useLims(qcUnits.length ? `/api/batches/${d.batch.id}/lims?units=${qcUnits.map((u) => encodeURIComponent(encodeURIComponent(u))).join(',')}` : null, last);
+  const limsResults = useLims(qcUnits.length ? `/api/batches/${d.batch.id}/lims?units=${qcUnits.map((u) => encodeURIComponent(u)).join(',')}` : null, last);
   const lotNo = lotField && !lotPulled && typeof row.values[lotField.name] === 'string' ? row.values[lotField.name] as string : null;
   const limsCoas = useLims(lotNo && row.handFields.some((f) => f.name === `${lotField!.name}.report`)
     ? `/api/batches/${d.batch.id}/lims?key=${encodeURIComponent(row.id)}&lot=${encodeURIComponent(lotNo)}` : null, last);
@@ -118,7 +118,7 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
   // Round 42: in-process QC fields pick from this step's own lab request (opened when the step started); each field is
   // offered the results that fit it (its unit, its number of values, LIMS's figure agreeing) and told why others do not.
   const ipUnits = [...new Set(block.fields.filter((f) => f.qc === 'in_process').map((f) => unitOf(f, st)))];
-  const ipResults = useLims(ipUnits.length ? `/api/batches/${d.batch.id}/lims?request=${encodeURIComponent(row.id)}&units=${ipUnits.map((u) => encodeURIComponent(encodeURIComponent(u))).join(',')}` : null, last);
+  const ipResults = useLims(ipUnits.length ? `/api/batches/${d.batch.id}/lims?request=${encodeURIComponent(row.id)}&units=${ipUnits.map((u) => encodeURIComponent(u)).join(',')}` : null, last);
   const coating = typeof st.settings.coating === 'string' ? st.settings.coating : undefined;
   // Dispensing in MMS (owner, 29 Nov 2026): while MMS publishes its weighings for this line, the lot, the balance and the
   // weights are taken from there ("Take from MMS"), never typed; null: typed as before.
@@ -134,11 +134,11 @@ export function StepScreen({ me, d, blocks, row, now, reload }: { me: Me; d: Bat
     const offered: QcPick[] = [];
     const refused: string[] = [];
     // Round 44: a result of another field's test (ipcField) is not this field's: neither offered nor listed as refused.
-    for (const r of ipResults.results.filter((x) => sameUnit(x.unit, unitOf(f, st)) && answersField(x, f, block.fields, codes))) {
+    for (const r of ipResults.results.filter((x) => inProcessUnit(x, unitOf(f, st)) && answersField(x, f, block.fields, codes))) {
       const fit = inProcessFit(r, f, unitOf(f, st), block.fields, row.values, coating, codes);
       if ('error' in fit) refused.push(fit.error); else offered.push(r);
     }
-    return { request: ipResults.request ?? labRequestId(d.batch.batchNo, row.id), offered, refused, reported: ipResults.results.length > 0 };
+    return { request: ipResults.request ?? labRequestId(d.batch.batchNo, row.id), offered, refused, reported: ipResults.results.length > 0 || !!ipResults.approved };
   };
   // A staged list's next stage (content uniformity: 20 more) is asked for only once the step's own calculation says the
   // first stage did not pass (or it holds values already).

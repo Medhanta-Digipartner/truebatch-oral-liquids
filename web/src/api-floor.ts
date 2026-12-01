@@ -87,7 +87,9 @@ export interface LimsPicks { link: 'ok' | 'absent' | 'down'; coas: { coaNumber: 
     ipcCode?: string | null }[];
   request?: string;
   // Round 43: the step was started before LIMS in-process requests (it has none): its in-process fields are typed.
-  noRequest?: boolean }
+  noRequest?: boolean;
+  // Loop round 3 (B6): QC approved a report of this step's request (its results may still fit no field).
+  approved?: boolean }
 export function useLims(url: string | null, again?: unknown): LimsPicks | null {
   const [r, setR] = useState<{ url: string; picks: LimsPicks } | null>(null);
   useEffect(() => {

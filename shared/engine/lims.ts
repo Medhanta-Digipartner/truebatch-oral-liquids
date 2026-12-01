@@ -100,6 +100,14 @@ export function sameUnit(a: string | null | undefined, b: string | null | undefi
   };
   return norm(a) === norm(b);
 }
+/**
+ * Loop round 3 (B6): whether an in-process result is in a field's unit. QLIMS reports a content uniformity's acceptance
+ * value without a unit (AV is a number); its individual values are in % of label claim, the unit of the field.
+ */
+export function inProcessUnit(r: Pick<QcResult, 'unit' | 'figure' | 'individual'>, unit: string): boolean {
+  if (sameUnit(r.unit, unit)) return true;
+  return r.figure === 'AV' && !(r.unit ?? '').trim() && !!r.individual?.length && sameUnit(unit, '%');
+}
 /** Why this result may not fill a field in `unit`; null when it may (its CoA is checked by coaRefusal). */
 export function resultRefusal(r: QcResult, unit: string): string | null {
   const what = `${r.testName ?? 'The result'} of CoA ${r.coaNumber ?? '—'}`;
@@ -280,7 +288,7 @@ export function inProcessFit(r: Pick<QcResult, 'testName' | 'coaNumber' | 'unit'
   // Round 44: a result that names the field it answers fills only that field (round 45: the code of its test).
   const other = fieldRefusal(r, f, fields, codes);
   if (other) return no(other);
-  if (!sameUnit(r.unit, unit)) return no(`${what} is in ${r.unit || 'no unit'}, not in ${unit}.`);
+  if (!inProcessUnit(r, unit)) return no(`${what} is in ${r.unit || 'no unit'}, not in ${unit}.`);
   if (f.count === undefined) {
     if (r.individual?.length) return no(`${what} is a list of ${r.individual.length} values: ${f.label} takes one result.`);
     if (r.figure && r.figure !== 'result') return no(`${what} reports the ${FIGURE[r.figure] ?? r.figure}, not one result: it is not ${f.label}.`);

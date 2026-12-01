@@ -271,9 +271,20 @@ function certificateText(s: Source | undefined): string {
 
 /** The worked calculation lines, with the limits and pass or fail; a count of the step's material in master data's name
  *  for it (nos for units), as its recorded values and the floor's worked lines. */
+/**
+ * Loop round 3 (1 Dec 2026, Capsules roller compaction "finished, gap, fines, force, screen …"): the results in the
+ * block's order of calculations, as the step screen shows them (a stored record keeps its keys in another order); a
+ * result that is not a calculation (a target from the settings) keeps its place.
+ */
+export function inCalcOrder<T>(block: Block, results: Readonly<Record<string, T>>): [string, T][] {
+  const all = Object.entries(results);
+  const rank = (n: string) => block.calcs.findIndex((c) => c.name === n);
+  const calcs = all.filter(([n]) => rank(n) >= 0).sort(([a], [b]) => rank(a) - rank(b));
+  return all.map((e) => (rank(e[0]) >= 0 ? calcs.shift()! : e));
+}
 function resultLines(block: Block, st: Step, v: StepView, who: (id: number | null) => string, terminated: boolean, stockUnit?: string): Content[] {
   const label = (name: string) => block.calcs.find((c) => c.name === name)?.label ?? block.settings.find((s) => s.name === name)?.label ?? name;
-  const out: Content[] = Object.entries(v.results).flatMap(([name, r]) => {
+  const out: Content[] = inCalcOrder(block, v.results).flatMap(([name, r]) => {
     if (!r.ok) return [small(`${label(name)}: ${r.message}`, { color: RED })];
     const checks = checksOf(r);
     // A round whose stop check is not reached yet is not out of limits: the rounds go on.

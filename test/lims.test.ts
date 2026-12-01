@@ -461,6 +461,13 @@ describe('an in-process result picked from QLIMS: blend uniformity', () => {
     await inProcess(b.batchNo, req, { values: BU.slice(0, 9), reported: mean(BU.slice(0, 9)), figure: 'mean' });      // 9 values
   });
 
+  it('loop round 3 (B6, B7): a unit encoded once (%25) is read, never a 500; the read says QC approved a report of the request', async () => {
+    const once = await as('asha', 'GET', `/api/batches/${b.id}/lims?request=${key}&units=%25`);
+    expect(once.statusCode).toBe(200);
+    expect(once.json()).toMatchObject({ approved: true, results: expect.arrayContaining([expect.objectContaining({ resultId: good.resultId })]) });
+    for (const q of ['%25', '%2525', '%25,mg', '%E0%A4%A']) expect((await as('asha', 'GET', `/api/batches/${b.id}/lims?units=${q}`)).statusCode).toBe(200);
+  });
+
   it('TL-14 only the approved in-process reports of THIS step\'s request in % are offered', async () => {
     const p = await ipPicks(b.id, key);
     expect(p.link).toBe('ok');

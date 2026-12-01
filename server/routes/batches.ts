@@ -212,6 +212,11 @@ function otherRounds(doc: MasterDoc, events: readonly StepEvent[], key: StepKey,
  * (marked "started before LIMS in-process requests", checked by a second person and listed for QA, as when LIMS is
  * down). A step not started yet (issue) is not one.
  */
+/**
+ * Loop round 3 (B7): a unit of the `units` query. Fastify decodes the query once; an older screen encoded each unit twice
+ * (one more decode), a unit sent once-encoded is plain now ("%"): decoding it again would throw "URI malformed" (500).
+ */
+const unitParam = (u: string) => { try { return decodeURIComponent(u); } catch { return u; } };
 const noLabRequest = (v: StepView) => { const s = v.events.find((e) => e.kind === 'started'); return !!s && !s.payload.labRequest; };
 
 // What a signer is shown of a step, and its hash: the signature is refused if the step changed since (PL-05).
@@ -909,16 +914,16 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
       // Round 43: a step started before LIMS in-process requests has none: its in-process fields are typed (noRequest).
       const v = openSteps(l.doc, l.events, l.now).steps.find((s) => s.id === keyId(reqKey));
       if (v && noLabRequest(v)) return { link: 'ok', request, noRequest: true, coas: [], results: [] };
-      const units = (req.query.units ?? '').split(',').filter(Boolean).map((u) => decodeURIComponent(u));
+      const units = (req.query.units ?? '').split(',').filter(Boolean).map(unitParam);
       // Round 43: an earlier round's sample too, not one another round picked; it says which round it was sampled in.
       const o = otherRounds(l.doc, l.events, reqKey, l.batch.batchNo);
       const r = await usableInProcess(app, { batchNo: want.batchNo, productCode: want.productCode, request }, units, o.taken);
-      return { link: r.link, request, coas: [], results: r.results.map((x) => ({ resultId: x.resultId, coaNumber: x.coaNumber, testName: x.testName, reported: x.reported, unit: x.unit,
+      return { link: r.link, request, approved: r.approved, coas: [], results: r.results.map((x) => ({ resultId: x.resultId, coaNumber: x.coaNumber, testName: x.testName, reported: x.reported, unit: x.unit,
         individual: x.individual ?? null, figure: x.figure ?? null, requestId: x.requestId ?? null, ipcField: x.ipcField ?? null, ipcCode: x.ipcCode ?? null, analysisNumber: x.analysisNumber, limitText: x.limitText, outsideLab: x.outsideLab,
         shown: inProcessText(x, x.requestId ?? request, o.sampled(x.requestId ?? request)) })) };
     }
     // Round 41: `units` (comma-separated, each URI-encoded) gives the results for every QC field of a step in one read.
-    const units = req.query.units !== undefined ? req.query.units.split(',').map((u) => decodeURIComponent(u)) : req.query.unit !== undefined ? [req.query.unit] : null;
+    const units = req.query.units !== undefined ? req.query.units.split(',').map(unitParam) : req.query.unit !== undefined ? [req.query.unit] : null;
     if (units) {
       const r = await usableResults(app, want, units);
       return { link: r.link, coas: [], results: r.results.map((x) => ({ resultId: x.resultId, coaNumber: x.coaNumber, testName: x.testName, reported: x.reported, unit: x.unit, ipcField: x.ipcField ?? null, ipcCode: x.ipcCode ?? null, shown: resultText(x) })) };
