@@ -255,7 +255,7 @@ const done = async (id: number, key: string, a = t) => act(id, key, 'done', { pr
 const problems = async (p: ReturnType<typeof record>) => ((await p).json() as { problems: string[] }).problems;
 type Req = { batch_number: string; product_code: string; product_master_id: string | null; batch_status: string; line_key: string; step_key: string; step_name: string;
   material_code: string; material_master_id: string | null; role: string; target_quantity: string | null; unit: string | null; tolerance_pct: string | null;
-  target_lot_number: string | null; dispensed: boolean; read_at: Date; data_as_of: Date; target_reason: string | null; undone_at: Date | null; undo_reason: string | null };
+  target_lot_number: string | null; dispensed: boolean; read_at: Date; data_as_of: Date; target_reason: string | null; undone_at: Date | null; undo_reason: string | null; nominal_quantity: string | null };
 const published = (batchNo: string, a = t) => a.owner.unsafe<Req[]>(`select *, target_quantity::text as target_quantity, tolerance_pct::text as tolerance_pct
   from ${a.schema}_report.batch_requirement_v1 where batch_number = $1 order by step_key`, [batchNo]);
 const weigh = (batchNo: string, line: string, rows: string) => t.owner.unsafe(`insert into ${MMS}.dispense_v1 (batch_number, line_key, material_code, material_master_id, lot_number,
