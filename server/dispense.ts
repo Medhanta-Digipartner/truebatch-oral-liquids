@@ -18,9 +18,10 @@ const PLANT_TZ = process.env.DISPLAY_TZ ?? 'Asia/Kolkata';
 // issued before this version is listed too).
 
 type Row = { line_key: string; step_key: string; step_name: string; material_code: string; material_master_id: string; role: string;
-  target: string | null; unit: string | null; tolerance_pct: string | null; target_lot_number: string | null; target_reason: string | null };
+  target: string | null; unit: string | null; tolerance_pct: string | null; target_lot_number: string | null; target_reason: string | null; nominal: string | null };
 const same = (r: Row, q: Requirement) => r.step_key === q.stepKey && r.step_name === q.stepName && r.material_code === q.materialCode && r.material_master_id === q.materialMasterId
-  && r.role === q.role && num(r.target) === num(q.target) && r.unit === q.unit && num(r.tolerance_pct) === num(q.tolerance) && r.target_lot_number === q.targetLot && r.target_reason === q.reason;
+  && r.role === q.role && num(r.target) === num(q.target) && r.unit === q.unit && num(r.tolerance_pct) === num(q.tolerance) && r.target_lot_number === q.targetLot && r.target_reason === q.reason
+  && num(r.nominal) === num(q.nominal);
 // numeric as text: "1.50" and "1.5" are the same number.
 const num = (x: string | null) => (x === null ? null : x.includes('.') ? x.replace(/0+$/, '').replace(/\.$/, '') : x);
 
@@ -38,14 +39,14 @@ export async function refreshRequirements(tx: Tx | Sql, l: LoadedBatch, app?: Fa
   const want = requirements(l.doc, l.events, l.now).map((q) => (q.target === null && picks.reasons.has(q.lineKey) ? { ...q, reason: picks.reasons.get(q.lineKey)! } : q));
   if (!want.length) return 0;
   const have = new Map((await tx<Row[]>`
-    select distinct on (line_key) line_key, step_key, step_name, material_code, material_master_id, role, target::text, unit, tolerance_pct::text, target_lot_number, target_reason
+    select distinct on (line_key) line_key, step_key, step_name, material_code, material_master_id, role, target::text, unit, tolerance_pct::text, target_lot_number, target_reason, nominal::text
     from batch_requirement where batch_id = ${l.batch.id} order by line_key, id desc`).map((r) => [r.line_key, r]));
   let added = 0;
   for (const q of want) {
     const h = have.get(q.lineKey);
     if (h && same(h, q)) continue;
-    await tx`insert into batch_requirement (batch_id, line_key, step_key, step_name, material_code, material_master_id, role, target, unit, tolerance_pct, target_lot_number, target_reason)
-      values (${l.batch.id}, ${q.lineKey}, ${q.stepKey}, ${q.stepName}, ${q.materialCode}, ${q.materialMasterId}, ${q.role}, ${q.target}, ${q.unit}, ${q.tolerance}, ${q.targetLot}, ${q.reason})`;
+    await tx`insert into batch_requirement (batch_id, line_key, step_key, step_name, material_code, material_master_id, role, target, unit, tolerance_pct, target_lot_number, target_reason, nominal)
+      values (${l.batch.id}, ${q.lineKey}, ${q.stepKey}, ${q.stepName}, ${q.materialCode}, ${q.materialMasterId}, ${q.role}, ${q.target}, ${q.unit}, ${q.tolerance}, ${q.targetLot}, ${q.reason}, ${q.nominal})`;
     added++;
   }
   return added;

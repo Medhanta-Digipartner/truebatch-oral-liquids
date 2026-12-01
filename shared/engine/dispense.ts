@@ -15,7 +15,7 @@ import type { FormulaLine, MasterDoc, Step } from '../master/schema.js';
 import { convert, Dec, findUnit, writtenDecimals } from '../templates/index.js';
 import { openSteps, stepPlace } from './batch.js';
 import { keyId, type StepEvent, type StepKey } from './state.js';
-import { evaluate } from './values.js';
+import { lineQuantity, evaluate } from './values.js';
 
 /** The weighing blocks MMS dispenses for (gross − tare = net against a target), and the result that is their target. */
 export const WEIGHED: Readonly<Record<string, string>> = { weigh: 'target' };
@@ -33,6 +33,9 @@ export interface Requirement {
   target: string | null; unit: string | null; tolerance: string | null; targetLot: string | null;
   // Why the target is not known yet, in words for the person at the MMS booth; null when it is.
   reason: string | null;
+  // Loop round 3 (Capsules, 1 Dec 2026): while the target is not known, the line's formula quantity for the batch before
+  // its lot's adjustment (in `unit`): MMS proposes a lot that covers at least it ("covers the line", as for a target).
+  nominal: string | null;
 }
 
 const formulaOf = (st: Step) => Object.values(st.settings).find((v): v is { formula: string; adjusted?: boolean } => typeof v === 'object' && v !== null && 'formula' in v);
@@ -91,12 +94,13 @@ export function requirements(doc: MasterDoc, events: readonly StepEvent[], now: 
     const ofLot = targetOfLot(doc, st);
     const lot = typeof v.values.lot === 'string' ? v.values.lot : null;
     const r = v.state === 'not_applicable' || (ofLot && !lot) ? undefined : evaluate(doc, events, v.key, v.values)[WEIGHED[st.block.id]!];
+    const nominal = !r?.ok && v.state !== 'not_applicable' ? lineQuantity(doc, [], v.key, line, false, {}) : undefined;
     const reason = r?.ok ? null : targetReason(doc, st, v.state === 'not_applicable', ofLot && !lot);
     const tolerance = typeof st.settings.tolerance === 'string' && /^\d+(\.\d+)?$/.test(st.settings.tolerance.trim()) ? st.settings.tolerance.trim() : null;
     return [{ key: v.key, lineKey, stepKey: v.id, stepName: stepPlace(doc, v.key), materialCode: line.code, materialMasterId: line.materialItemId, role: line.role,
       // Loop round 3 (1 Dec 2026: 101.415 g sent as 0.1014 kg, shown in MMS as 101.40 g): the target as worked out (12
       // significant figures), as the step checks it; MMS shows it and its limits at its balance's readability.
-      target: r?.ok ? fullTarget(r.value, typeof r.toWeigh === 'string' ? r.toWeigh : undefined) : null, unit: r?.ok ? r.unit : null, tolerance, targetLot: r?.ok && ofLot ? lot : null, reason }];
+      target: r?.ok ? fullTarget(r.value, typeof r.toWeigh === 'string' ? r.toWeigh : undefined) : null, unit: r?.ok ? r.unit : nominal?.ok ? nominal.unit : null, tolerance, targetLot: r?.ok && ofLot ? lot : null, reason, nominal: nominal?.ok ? fullTarget(nominal.value) : null }];
   });
 }
 

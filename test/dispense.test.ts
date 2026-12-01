@@ -17,6 +17,9 @@ import { headline } from '../shared/engine/plain.js';
 
 const PRD = '7f1c2a40-0d4b-4f6e-9a51-3c2b1e0d9f11';
 const PVP = '2b8e6c1d-5a3f-4e2b-8c7d-1f0e9d8c7b6a';
+// Loop round 3 (Capsules): the fixture's formula quantities for the batch before the lot (100.0 and 120.0 mg × 100 000).
+const NOMINAL_API = '10';
+const NOMINAL_LAC = '12';
 
 // The fixture's binder weighing (a plain target) and its API and lactose weighings (a target of the lot; a filler
 // compensating the API), every weighing stage open at once.
@@ -47,7 +50,9 @@ describe('the requirement and the weighings, worked out in the engine', () => {
   it('the target is the engine\'s: a plain line at once; a target of the lot only with the lot, naming it; a filler once the lines it compensates are weighed', () => {
     const none = requirements(tablet(), [], new Date());
     expect(none.map((r) => [r.lineKey, r.target, r.unit, r.tolerance, r.targetLot, r.role])).toEqual([
-      ['pvp', '1.000', 'kg', '0.5', null, 'excipient'], ['api', null, null, '0.5', null, 'api'], ['lactose', null, null, '0.5', null, 'excipient']]);
+      ['pvp', '1.000', 'kg', '0.5', null, 'excipient'], ['api', null, 'kg', '0.5', null, 'api'], ['lactose', null, 'kg', '0.5', null, 'excipient']]);
+    // Loop round 3 (Capsules): while the target is not known, the formula quantity before the lot (MMS: "covers the line").
+    expect(none.map((r) => r.nominal)).toEqual([null, NOMINAL_API, NOMINAL_LAC]);
     expect(none[0]).toMatchObject({ stepKey: '0.1.0.1', stepName: 'Binder solution › Weigh a material: Povidone K30', materialCode: 'MAT-003', materialMasterId: 'mat-pvp' });
     const lot = { lot: 'API-1', assay: { value: '99.1', unit: '%' }, lod: { value: '0.4', unit: '%' } };
     const api = requirements(tablet(), [ev('started', '1.1.0.1'), ev('value', '1.1.0.1', { payload: { values: lot } })], new Date()).find((r) => r.lineKey === 'api')!;
@@ -265,11 +270,12 @@ describe('batch_requirement_v1: what each weighing step must dispense, read by M
     const rows = await published(b.batchNo);
     expect(rows.map((r) => [r.line_key, r.step_key, r.material_code, r.role, r.target_quantity, r.unit, r.tolerance_pct, r.target_lot_number, r.dispensed, r.target_reason])).toEqual([
       ['pvp', '0.1.0.1', 'MAT-003', 'excipient', '1.000', 'kg', '0.5', null, false, null],
-      ['api', '1.1.0.1', 'MAT-001', 'api', null, null, '0.5', null, false, "lot not picked yet in the batch record (target depends on the lot's assay)"],
-      ['lactose', '1.1.1.1', 'MAT-002', 'excipient', null, null, '0.5', null, false, 'compensating filler: worked out after the lines it compensates']]);
+      ['api', '1.1.0.1', 'MAT-001', 'api', null, 'kg', '0.5', null, false, "lot not picked yet in the batch record (target depends on the lot's assay)"],
+      ['lactose', '1.1.1.1', 'MAT-002', 'excipient', null, 'kg', '0.5', null, false, 'compensating filler: worked out after the lines it compensates']]);
     // target_reason is the view's last column (columns are only ever added at the end).
     const cols = await t.owner.unsafe<{ name: string }[]>(`select attname as name from pg_attribute where attrelid = '${t.schema}_report.batch_requirement_v1'::regclass and attnum > 0 order by attnum`);
-    expect(cols.map((c) => c.name).slice(-6, -2)).toEqual(['dispensed', 'read_at', 'data_as_of', 'target_reason']);
+    expect(cols.map((c) => c.name).slice(-7, -3)).toEqual(['dispensed', 'read_at', 'data_as_of', 'target_reason']);
+    expect(rows.map((r) => r.nominal_quantity)).toEqual([null, NOMINAL_API, NOMINAL_LAC]);
     expect(rows[0]).toMatchObject({ batch_number: b.batchNo, product_code: 'PRD-001', product_master_id: PRD, batch_status: 'IN_PRODUCTION', material_master_id: PVP,
       step_name: 'Binder solution › Weigh a material: Povidone K30' });
     // A master-data id that is not a uuid (the fixture's) is published as null, never as an error.
@@ -399,7 +405,7 @@ describe('the weighing step takes MMS\'s weighings (link on)', () => {
     expect((await stepOf(b.id, '1.1.0.1')).source.gross).toMatchObject({ from: 'mms' });
     // undone_at and undo_reason are the view's last columns (columns are only ever added at the end).
     const cols = await t.owner.unsafe<{ name: string }[]>(`select attname as name from pg_attribute where attrelid = '${t.schema}_report.batch_requirement_v1'::regclass and attnum > 0 order by attnum`);
-    expect(cols.map((c) => c.name).slice(-3)).toEqual(['target_reason', 'undone_at', 'undo_reason']);
+    expect(cols.map((c) => c.name).slice(-4)).toEqual(['target_reason', 'undone_at', 'undo_reason', 'nominal_quantity']);
   });
 
   it('fix 30 Nov 2026 (Tablets TB260013): "Undo: weigh another lot" reaches MMS (batch_requirement_v1.undone_at, undo_reason); the weighing made before it is never taken', async () => {
