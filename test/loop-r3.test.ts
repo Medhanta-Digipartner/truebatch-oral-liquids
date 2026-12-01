@@ -10,7 +10,7 @@ import { c1WithinLimits } from '../shared/templates/series.js';
 describe('loop round 3: figures as written', () => {
   it('a reading typed in the step is shown as typed: feed rate 12.5 against 10 to 15 kg/h', () => {
     const r = store(c1WithinLimits({ value: { value: '12.5', unit: 'kg/h', reading: true } as never, limit: { low: '10', high: '15', unit: 'kg/h' } }));
-    expect(r.ok && r.check!.shown).toBe('12.5 kg/h rounded to 0 decimals (as the limit is written) = 13 kg/h; limit 10 to 15 kg/h: within limits');
+    expect(r.ok && r.check!.shown).toBe('12.5 kg/h; limit 10 to 15 kg/h: within limits');
     expect(headline(r)).toBe('12.5 kg/h');
     // A worked-out value keeps the figure that decided.
     const w = store(c1WithinLimits({ value: '86.361 %', limit: { low: '80.0', high: '100.5', unit: '%' } }));

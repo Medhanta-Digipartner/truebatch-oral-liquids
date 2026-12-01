@@ -436,6 +436,8 @@ describe('a packing batch from a released bulk batch', () => {
     const [relAt] = await t.owner<{ at: Date }[]>`select at from batch_events where batch_id = ${id} and kind = 'released'`;
     expect(await t.owner.unsafe(`select released_at, released_by from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TL260001'`))
       .toEqual([{ released_at: relAt!.at, released_by: 'QA1' }]);
+    // Loop round 5: the CoA QC approved it with, for MMS's FG lot (lot_v1.qc_report_ref).
+    expect((await t.owner.unsafe(`select coa_number from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TL260001'`))[0]!.coa_number).toBe('QC-26-0101');
     // For the Logbook: the line used, as TrueBatch Oral Liquids publishes its machines. For MMS: the packing materials issued,
     // per lot, in the material's unit, as TrueBatch Oral Liquids publishes what it dispensed.
     const batchNo = (await loadBatch(t.sql, id))!.batch.batchNo;
@@ -486,10 +488,10 @@ describe('a packing batch from a released bulk batch', () => {
     // Nor who released it: null until QA releases.
     expect(await t.owner.unsafe(`select distinct released_at, released_by from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TL260004'`))
       .toEqual([{ released_at: null, released_by: null }]);
-    expect((await cols('packing_batch_v1')).split(', ').slice(-10)).toEqual(['shippers numeric', 'good_quantity numeric', 'good_unit text', 'yield_percent numeric',
+    expect((await cols('packing_batch_v1')).split(', ').slice(-11)).toEqual(['shippers numeric', 'good_quantity numeric', 'good_unit text', 'yield_percent numeric',
       'released_at timestamp with time zone', 'released_by text',
       // Fix round 3 (0118): the bulk issued and when the batch was done with it, for the Logbook's holding tank (its D-89).
-      'bulk_batch_number text', 'bulk_issued numeric', 'bulk_unit text', 'bulk_done_at timestamp with time zone']);
+      'bulk_batch_number text', 'bulk_issued numeric', 'bulk_unit text', 'bulk_done_at timestamp with time zone', 'coa_number text']);
   });
 
   it('pull, don\'t type: the bulk issued is what is left of the bulk batch\'s good quantity in L (batch_fact_v1.good_quantity, good_unit) less what other packing batches were issued; a part issue may be typed, more is refused', async () => {

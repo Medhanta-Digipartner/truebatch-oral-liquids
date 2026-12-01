@@ -193,7 +193,13 @@ export function c1WithinLimits(i: C1Input): Outcome<{ readonly deviation?: Dec }
       const dp = writtenDecimals(a.plusMinusPercent);
       const r = roundHalfUp(deviation, dp);
       pass = r.abs().lte(pct);
-      line = `${p.text} is ${r.isZero() ? '' : r.isNegative() ? '-' : '+'}${r.abs().toFixed(dp)} % from ${c.text} (${what}); limit ± ${a.plusMinusPercent} %`;
+      // Loop round 5 (D15, "10.0 L is 0 % from 10 L" beside "0.0 %" elsewhere): the difference is shown to 1 decimal at
+      // least; when the band is written in whole per cent and that rounding decides, the figure that decided is said too.
+      const sdp = Math.max(dp, 1);
+      const s1 = roundHalfUp(deviation, sdp);
+      const sign = (x: Dec) => (x.isZero() ? '' : x.isNegative() ? '-' : '+');
+      const decided = sdp > dp && s1.abs().lte(pct) !== pass ? `, ${sign(r)}${r.abs().toFixed(dp)} % as the limit is written` : '';
+      line = `${p.text} is ${sign(s1)}${s1.abs().toFixed(sdp)} % from ${c.text} (${what})${decided}; limit ± ${a.plusMinusPercent} %`;
     } else {
       const pm = parse(a.plusMinus as Q, 'The ± amount');
       sameKind([pm, c], 'The ± amount');

@@ -14,7 +14,7 @@ import { lineClearance } from './line-clearance.js';
 import { mix } from './mix.js';
 import { deviceAssembly } from './device-assembly.js';
 import { qaSample } from './qa-sample.js';
-import { sieve } from './sieve.js';
+import { sieve, sieveV1 } from './sieve.js';
 import { sift } from './sift.js';
 import { sprayCoat } from './spray-coat.js';
 import { stageYield } from './stage-yield.js';
@@ -46,7 +46,7 @@ export const BLOCKS: readonly Block[] = [
   weigh, L.water, charge, L.dissolve, L.sugarSyrup, L.hydrate, L.phasePrep, L.phAdjust, L.homogenise, L.sizeCheck, L.makeUp, L.makeUpVolume,
   L.filtration, L.bulkTest, L.bulkAdjust, L.bulkTransfer, L.bulkYield, L.bulkYieldWeight, L.roomStatus,
   // A dry syrup: sifting, (wet) granulation, blending and coating of granules.
-  sift, binderSolution, coatingSuspension, dryMix, mix, granulate, dry, dryConstant, sieve,
+  sift, binderSolution, coatingSuspension, dryMix, mix, granulate, dry, dryConstant, sieveV1, sieve,
   subBatchCombine, blendUniformity, densityFlow, sprayCoat, check, qaSample, stageYield, lineClearance,
   // Any edition: assembling devices (a dosing device or dropper, autoinjectors, inhalers) from a component lot.
   deviceAssembly,
@@ -62,4 +62,9 @@ export const blocksFor = (packing: boolean) => BLOCKS.filter((b) => GENERAL_BLOC
 
 export function findBlock(ref: { id: string; version: number }): Block | undefined {
   return BLOCKS.find((b) => b.id === ref.id && b.version === ref.version);
+}
+
+/** The latest version of a block (loop round 5: Sieve or mill version 2); a new master step takes it. */
+export function latestBlock(id: string): Block | undefined {
+  return BLOCKS.filter((b) => b.id === id).reduce<Block | undefined>((a, b) => (a && a.version > b.version ? a : b), undefined);
 }

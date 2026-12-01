@@ -87,7 +87,7 @@ export function balanceChecks(doc: MasterDoc, machines: readonly (PickMachine & 
     if (!balances.length || known.some((k) => !k.r)) return;
     if (known.some((k) => k.r!.lte(need))) return;
     const finest = known.reduce((a, b) => (b.r!.lt(a.r!) ? b : a));
-    out.push({ level: 'error', path: `stages[${si}].steps[${ti}]`, rule: 'TL-11', message: `${line.name}: ± ${tol.toString()} % of ${gText(bandG.times(100).div(tol))} is ± ${gText(bandG)}, which needs a balance reading to ${gText(need)} or finer (a tenth of the tolerance); the finest balance in the master's dispensing rooms (${dispensing.join(', ')}) is ${finest.m.code}, reading to ${gText(finest.r!)}. MMS would refuse every booth for this line: widen the tolerance, or engineering puts a finer balance in a dispensing room (master data)` });
+    out.push({ level: 'error', path: `stages[${si}].steps[${ti}]`, rule: 'TL-11', message: `Formula line ${doc.formula.indexOf(line) + 1}, ${line.code} ${line.name}: ± ${tol.toString()} % of ${gText(bandG.times(100).div(tol))} is ± ${gText(bandG)}, which needs a balance reading to ${gText(need)} or finer (a tenth of the tolerance); the finest balance in the master's dispensing rooms (${dispensing.join(', ')}) is ${finest.m.code}, reading to ${gText(finest.r!)}. MMS would refuse every booth for this line: widen the tolerance, or engineering puts a finer balance in a dispensing room (master data).` });
   }));
   return out;
 }
