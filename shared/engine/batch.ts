@@ -317,6 +317,22 @@ export function undoRefusal(doc: MasterDoc, events: readonly StepEvent[], key: S
   return next || used ? 'A later step has been recorded after this weighing: it cannot be undone now. Correct the value with a reason, or raise a deviation.' : null;
 }
 
+/**
+ * Loop round 3 (TI260029 G6, port from Injectables): a pH adjustment that contradicts itself is refused when the round is
+ * signed: "none" means nothing was added (0 mL); a volume added means a solution was picked; a solution picked means a
+ * volume was added.
+ */
+export function valueConflicts(blockId: string, values: Readonly<Record<string, unknown>>): string[] {
+  if (blockId !== 'ph-adjust') return [];
+  const solution = typeof values.solution === 'string' ? values.solution : undefined;
+  const q = values.added as { value?: unknown; unit?: unknown } | undefined;
+  const added = q && typeof q.value === 'string' && Number.isFinite(Number(q.value)) ? Number(q.value) : undefined;
+  const volume = q ? `${String(q.value)} ${String(q.unit ?? '')}`.trim() : '';
+  if (solution === 'none' && added !== undefined && added > 0) return [`Adjusting solution "none" with ${volume} added this round: pick the solution that was added, or record 0 mL when nothing was added.`];
+  if (solution && solution !== 'none' && added === 0) return [`Adjusting solution "${solution}" with 0 mL added this round: record the volume added, or pick "none" when nothing was added.`];
+  return [];
+}
+
 /** Why the performer cannot sign the step as done now; empty when they can. */
 export function doneProblems(doc: MasterDoc, all: StepView, now: Date): string[] {
   // An undone weighing is recorded again: only what came after counts (the start keeps its time).
@@ -328,6 +344,7 @@ export function doneProblems(doc: MasterDoc, all: StepView, now: Date): string[]
   for (const f of [...askedFields(doc, block), ...handFields(block.fields, v.source)]) if (!f.optional && v.values[f.name] === undefined) p.push(`${f.label} is not recorded`);
   for (const label of limitedMissing(doc, v)) p.push(`${label} is not recorded: the master sets its limits`);
   for (const r of Object.values(v.results)) if (!r.ok) p.push(r.message);
+  p.push(...valueConflicts(st.block.id, v.values));
   // A value of the lot (its label date, "released", a certificate value) recorded before the step's current lot is the
   // previous lot's: recorded again for this lot before the step is signed (a lot typed by hand after another lot).
   const setAt = (k: string) => v.events.filter((e) => (e.kind === 'value' || e.kind === 'corrected') && e.payload.values && k in e.payload.values).map((e) => e.id).at(-1);

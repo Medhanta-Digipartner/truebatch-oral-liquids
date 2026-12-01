@@ -228,7 +228,9 @@ export function parseAny(x: Q | ResultValue, what: string): Parsed {
     const u = unitOf(x.unit);
     // Loop round 2 (1 Dec 2026, "12.0000 kg is 0.0 % from 12.000 kg"): a result checked in the same step is shown as its
     // own line wrote it (the balance's decimals), not at the unit's display decimals.
-    const n = shownNumber(x.value, u.symbol, x.written !== undefined ? { written: x.written } : {});
+    // Loop round 3 (TI260030 "0.1014… kg is 0.0 % from 0.1014 kg" for a net its line wrote 0.10142 kg): to 8 decimals,
+    // as a reading.
+    const n = shownNumber(x.value, u.symbol, x.written !== undefined ? { written: x.written, reading: true } : {});
     return { v: x.value, unit: u, text: withUnit(n, x.value, u) };
   }
   return parse(x, what);

@@ -8,13 +8,15 @@ export const packMaterialIssue: Block = {
   fields: [
     { name: 'lot', label: 'Lot', kind: 'lot' },
     { name: 'issued', label: 'Quantity issued', kind: 'number', unit: '$unit' },
-    { name: 'matches', label: 'Material code and artwork version on the label are those of the packing master', kind: 'yes-no' },
+    // Loop round 3 (TIP260014: an unprinted tray insert was asked for its "artwork version"): the artwork only for a
+    // printed material.
+    { name: 'matches', label: 'Label matches the packing master: material code, and artwork version for a printed material', kind: 'yes-no' },
   ],
   settings: [
     { name: 'material', label: 'Packing material', kind: 'material' },
     { name: 'unit', label: 'Unit', kind: 'text' },
   ],
   calcs: [
-    { name: 'matchesCheck', label: 'Material as in the packing master', template: 'C4', args: { question: 'Material and artwork as in the packing master', answers: ['$matches'], expected: ['yes'] } },
+    { name: 'matchesCheck', label: 'Material as in the packing master', template: 'C4', args: { question: 'Material (and artwork, when printed) as in the packing master', answers: ['$matches'], expected: ['yes'] } },
   ],
 };

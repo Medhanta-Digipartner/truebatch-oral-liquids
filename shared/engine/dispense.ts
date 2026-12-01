@@ -20,6 +20,13 @@ import { evaluate } from './values.js';
 /** The weighing blocks MMS dispenses for (gross − tare = net against a target), and the result that is their target. */
 export const WEIGHED: Readonly<Record<string, string>> = { weigh: 'target' };
 
+/**
+ * A target as published to MMS: the value worked out, to 12 significant figures, never in exponent form; as the step
+ * shows it ("10.000") when that is the value exactly.
+ */
+export const fullTarget = (v: string, shown?: string): string =>
+  (shown !== undefined && /^\d+(\.\d+)?$/.test(shown) && new Dec(shown).eq(new Dec(v)) ? shown : new Dec(v).toSignificantDigits(12).toFixed());
+
 /** One line of the batch's dispensing requirement, as batch_requirement_v1 publishes it. */
 export interface Requirement {
   key: StepKey; lineKey: string; stepKey: string; stepName: string; materialCode: string; materialMasterId: string; role: string;
@@ -87,8 +94,9 @@ export function requirements(doc: MasterDoc, events: readonly StepEvent[], now: 
     const reason = r?.ok ? null : targetReason(doc, st, v.state === 'not_applicable', ofLot && !lot);
     const tolerance = typeof st.settings.tolerance === 'string' && /^\d+(\.\d+)?$/.test(st.settings.tolerance.trim()) ? st.settings.tolerance.trim() : null;
     return [{ key: v.key, lineKey, stepKey: v.id, stepName: stepPlace(doc, v.key), materialCode: line.code, materialMasterId: line.materialItemId, role: line.role,
-      // Fix 30 Nov 2026: the target as weighed and checked (values.ts toWeigh), never the full-precision figure.
-      target: r?.ok ? (typeof r.toWeigh === 'string' ? r.toWeigh : r.value) : null, unit: r?.ok ? r.unit : null, tolerance, targetLot: r?.ok && ofLot ? lot : null, reason }];
+      // Loop round 3 (1 Dec 2026: 101.415 g sent as 0.1014 kg, shown in MMS as 101.40 g): the target as worked out (12
+      // significant figures), as the step checks it; MMS shows it and its limits at its balance's readability.
+      target: r?.ok ? fullTarget(r.value, typeof r.toWeigh === 'string' ? r.toWeigh : undefined) : null, unit: r?.ok ? r.unit : null, tolerance, targetLot: r?.ok && ofLot ? lot : null, reason }];
   });
 }
 
@@ -187,6 +195,14 @@ export function mmsFigure(value: string, unit: string, readability: Dec | null):
   const dp = readability ? readability.decimalPlaces() : unit === 'kg' ? 3 : unit === 'g' ? 2 : 0;
   return n(new Dec(value.trim()), dp);
 }
+/**
+ * Loop round 3 (1 Dec 2026, the step's "Weighed in MMS" table read "12.0000 kg 12.5000 − 0.5000 kg" on a 0.001 kg
+ * balance): a weighing's gross, tare and net at its balance's readability, for the screen.
+ */
+export const atReadability = <T extends Pick<Dispense, 'gross' | 'tare' | 'net' | 'unit' | 'readability'>>(r: T): T => {
+  const fig = (x: string) => mmsFigure(x, r.unit, readabilityOf(r));
+  return { ...r, gross: fig(r.gross), tare: fig(r.tare), net: fig(r.net) };
+};
 /**
  * The decimals a weight MMS wrote keeps in `to` (loop round 1, 30 Nov 2026: "0.4 kg" was printed for a balance print of
  * 0.400 kg): MMS writes 4 decimals, so its trailing zeros are kept down to the gram (3 decimals of kg, none in g); a

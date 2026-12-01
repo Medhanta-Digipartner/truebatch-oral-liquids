@@ -2,7 +2,7 @@
  * Recorded values and the results of the block's calculations. Every GMP number comes from the templates library:
  * this file only picks the inputs (fields, settings, earlier steps, formula lines) and calls the templates.
  */
-import { Dec, findUnit, roundedText, type Outcome, type Q, type ResultValue } from '../templates/index.js';
+import { Dec, decimalsOf, findUnit, roundedText, type Outcome, type Q, type ResultValue } from '../templates/index.js';
 import { findBlock, type Block, type BlockField } from '../blocks/index.js';
 import type { FormulaLine, HEADER_VALUES, Limit, MasterDoc, Pack, SettingValue, Step } from '../master/schema.js';
 import { callTemplate } from './templates.js';
@@ -401,13 +401,19 @@ export function evaluate(doc: MasterDoc, events: readonly StepEvent[], key: Step
     if (q) inputs[c.name] = q;
     if (r.ok) asResults[c.name] = { ok: true, value: new Dec(r.value), unit: r.unit, ...writtenEnd(r) };
   }
-  // Fix 30 Nov 2026: a target a weighing is checked around (C1 with centreDecimals) carries the figure it is weighed to,
-  // rounded as the check rounds it (series.ts roundedCentre): shown as the target and published to MMS (dispense.ts requirements).
+  // Fix 30 Nov 2026: a target a weighing is checked around (C1 with a number of centreDecimals: the weigh block, which
+  // MMS dispenses) carries the figure it is shown as (toWeigh), as the check shows it. Loop round 3: the check and MMS
+  // read the full value (dispense.ts fullTarget); toWeigh is display only.
   for (const c of block.calcs) {
     const around = c.template === 'C1' ? (c.args as { around?: { centre?: unknown; centreDecimals?: number } }).around : undefined;
     const name = typeof around?.centre === 'string' && around.centre.startsWith('$') ? around.centre.slice(1) : undefined;
     const r = name ? results[name] : undefined;
-    if (around?.centreDecimals !== undefined && r?.ok) results[name!] = { ...r, toWeigh: roundedText(new Dec(r.value), '', around.centreDecimals) };
+    // Loop round 3: once weighed, to the decimals the weight was written with when finer (series.ts C1 does the same).
+    const valueOf = (c.args as { value?: unknown }).value;
+    const weighed = typeof valueOf === 'string' && valueOf.startsWith('$') ? results[valueOf.slice(1)] : undefined;
+    const w = weighed?.ok ? writtenEnd(weighed).written : undefined;
+    const dp = typeof around?.centreDecimals === 'number' ? Math.max(around.centreDecimals, w ? Math.min(decimalsOf(w), 6) : 0) : 0;
+    if (typeof around?.centreDecimals === 'number' && r?.ok) results[name!] = { ...r, toWeigh: roundedText(new Dec(r.value), '', dp) };
   }
   return results;
 }

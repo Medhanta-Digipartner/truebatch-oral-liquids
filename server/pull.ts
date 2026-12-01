@@ -4,7 +4,7 @@ import type { Block, BlockField } from '../shared/blocks/index.js';
 import { materialLines, type FormulaLine, type MasterDoc, type PackMaterial, type Step } from '../shared/master/schema.js';
 import { CERTIFICATE, PROVIDER_NAME, bulkIssueProblem, bulkLeft, clauses, readValue, type BulkIssue, type Provider, type Source, type Value } from '../shared/engine/index.js';
 import { LOT_USABLE } from './links.js';
-import { coaRefusal, coaText, fieldRefusal, inProcessFit, inProcessText, isPick, requestFits, resultRefusal, resultText, sameUnit, type Coa, type CoaFor, type QcResult } from '../shared/engine/lims.js';
+import { coaRefusal, coaText, fieldRefusal, inProcessFit, inProcessText, isPick, requestWords, requestFits, resultRefusal, resultText, sameUnit, type Coa, type CoaFor, type QcResult } from '../shared/engine/lims.js';
 import type { LinkState } from '../shared/engine/links.js';
 import { plantDate } from '../shared/plant-time.js';
 
@@ -269,10 +269,10 @@ export async function pullInProcess(app: FastifyInstance, block: Block, f: Block
   codes: Readonly<Record<string, string>> = {}): Promise<Pulled> {
   const r = await usableInProcess(app, want, [unitOf(f)]);
   if (r.link !== 'ok') return isPick(raw) ? refused(`QLIMS does not answer now: type ${f.label} from the QC report.`) : hand('lims', r.link);
-  if (!isPick(raw)) return refused(`${f.label} comes from QLIMS: pick the result of in-process request ${want.request} once QC has approved it there.`);
+  if (!isPick(raw)) return refused(`${f.label} comes from QLIMS: pick the result of in-process ${requestWords(`request ${want.request}`)} once QC has approved it there.`);
   const x = r.results.find((y) => y.resultId === raw.lims);
-  if (!x) return refused(`${f.label}: that result is not a result in ${unitOf(f)} of an approved in-process report of request ${want.request} (this step) in QLIMS.`);
-  if (taken.has(x.resultId)) return refused(`${f.label}: in-process report ${x.coaNumber} (request ${x.requestId}) was used in another round of this step: one result fills one round.`);
+  if (!x) return refused(`${f.label}: that result is not a result in ${unitOf(f)} of an approved in-process report of ${requestWords(`request ${want.request}`)} (this step) in QLIMS.`);
+  if (taken.has(x.resultId)) return refused(`${f.label}: in-process report ${x.coaNumber} (${requestWords(`request ${x.requestId}`)}) was used in another round of this step: one result fills one round.`);
   const fit = inProcessFit(x, f, unitOf(f), block.fields, recorded, coating, codes);
   if ('error' in fit) return refused(fit.error);
   const request = x.requestId ?? want.request;

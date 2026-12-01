@@ -142,8 +142,8 @@ export interface Around {
   readonly name?: string;
   readonly plusMinusPercent?: string;
   /** Show the centre rounded to this many decimals (at least 4 significant figures), as the step shows the target it
-   *  came from ("2.234 kg"), not cut ("2.2339… kg"). Fix 30 Nov 2026: the check reads that rounded centre too (the
-   *  target as weighed and published to MMS, roundedCentre). */
+   *  came from ("2.234 kg"), not cut ("2.2339… kg"). Display only:
+   *  the check reads the full value (loop round 3, as MMS does); a value written finer shows the centre as finely. */
   readonly centreDecimals?: number;
   /** Absolute ± in the centre's unit, e.g. "15.0 mg". */
   readonly plusMinus?: Q;
@@ -153,26 +153,31 @@ export interface Around {
 export const centreDecimalsOf = (v: Dec, dp: number) => (!v.isZero() && v.abs().lt(1) ? Math.max(dp, 3 - Math.floor(Dec.log10(v.abs()).toNumber())) : dp);
 /** A centre or target rounded for the worked line: `dp` decimals, more for a small value (at least 4 significant figures). */
 export const roundedText = (v: Dec, unit: string, dp: number) => `${fmt(v, centreDecimalsOf(v, dp))}${unit ? ` ${unit}` : ''}`;
-/**
- * Fix 30 Nov 2026 (end-to-end run TL260009): a weighing target as it is weighed and checked, rounded half up as the
- * step shows it (centreDecimalsOf): 0.020140743… kg is 0.02014 kg, 2.23391 kg is 2.234 kg. The same figure is published
- * to MMS (batch_requirement_v1.target_quantity), so MMS and TrueBatch judge a weighing against one target.
- */
-export const roundedCentre = (v: Dec, dp: number) => new Dec(fmt(v, centreDecimalsOf(v, dp)));
 
 export type C1Input = { readonly value: Q | ResultValue; readonly limit: Limit } | { readonly value: Q | ResultValue; readonly around: Around };
+
+/** The decimals a value was written with ("0.10142 kg": 5), when it is in the centre's unit and not cut short; else 0. */
+const sameUnitDecimals = (p: Parsed, c: Parsed): number => {
+  const w = p.text.split(/\s/)[0] ?? '';
+  return p.unit.symbol === c.unit.symbol && !w.includes('…') ? Math.min(decimalsOf(w), 6) : 0;
+};
 
 /** C1 Within limits: the value against low–high (or one side), with pharmacopoeia rounding and alert/action tiers; or ± around a computed value. */
 export function c1WithinLimits(i: C1Input): Outcome<{ readonly deviation?: Dec }> {
   return run(() => {
     const p = parseAny(i.value, 'The value');
     if ('limit' in i) {
-      const check = checkLimit(p.v, p.unit, i.limit);
+      // Loop round 3 (1 Dec 2026, feed rate 12.5 headed "13 kg/h"): a reading typed in the step is shown as typed.
+      const typed = typeof i.value === 'object' && i.value !== null && (i.value as { reading?: unknown }).reading === true;
+      const check = checkLimit(p.v, p.unit, i.limit, typed ? p.text : undefined);
       return { ok: true, value: p.v, unit: p.unit.symbol, check, shown: check.shown };
     }
     const a = i.around;
     const c0 = parseAny(a.centre, 'The centre value');
-    const c = a.centreDecimals !== undefined ? { ...c0, v: roundedCentre(c0.v, a.centreDecimals), text: roundedText(c0.v, c0.unit.symbol, a.centreDecimals) } : c0;
+    // Loop round 3 (1 Dec 2026, a target of 101.415 g checked as 0.1014 kg, "0.10142 kg (target 0.1014 kg)"): the value is
+    // checked against the target as worked out (full precision, as MMS gets it), and the target is shown to the decimals
+    // the weight was written with (its balance's readability) when finer: "0.10142 kg is 0.0 % from 0.10141 kg".
+    const c = a.centreDecimals !== undefined ? { ...c0, text: roundedText(c0.v, c0.unit.symbol, Math.max(a.centreDecimals, sameUnitDecimals(p, c0))) } : c0;
     sameKind([p, c], 'Within limits');
     if ((a.plusMinusPercent === undefined) === (a.plusMinus === undefined)) refuse('Give the band either as ± % or as ± an amount (one of them)');
     const dev = to(p, c.unit).minus(c.v);

@@ -142,7 +142,9 @@ export function t4Accountability(i: T4Input): Outcome<T4Extra> {
     }
     // Loop round 1 (30 Nov 2026, TLP260006: "19.80 L − 19.80 L = 0.00 L (0.01 %)"): the unaccounted line keeps the decimals
     // the parts in its unit were written with (19.80 L − 19.798 L = 0.002 L).
-    const written = Math.max(0, ...[input, ...parts.map((x) => x.p)].filter((x) => x.unit.symbol === u).map((x) => /^-?\d+\.(\d+)/.exec(x.text)?.[1]?.length ?? 0));
+    // Loop round 3 (1 Dec 2026, "16.7898… kg − 14.5100 kg = 2.2799 kg"): a worked-out figure cut short ("16.7898…") was
+    // not written by anyone and sets no decimals; the weighed parts do (16.7898… kg − 14.510 kg = 2.280 kg).
+    const written = Math.max(0, ...[input, ...parts.map((x) => x.p)].filter((x) => x.unit.symbol === u && !x.text.includes('…')).map((x) => /^-?\d+\.(\d+)/.exec(x.text)?.[1]?.length ?? 0));
     const udp = i.decimals ?? Math.max(dp, Math.min(written, 6));
     const shown =
       `(${parts.map((x) => `${x.p.text} ${x.name}`).join(' + ')}) ÷ ${input.text} × 100 = ${fmt(value, 2)} %; ` +

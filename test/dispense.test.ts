@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { connect, type Sql } from '../server/db.js';
 import { links } from '../server/links.js';
 import { refreshOpen } from '../server/dispense.js';
-import { afterUndo, counts, inUnit, lineKeys, requirements, taken, targetReason, type Dispense } from '../shared/engine/dispense.js';
+import { afterUndo, counts, fullTarget, inUnit, lineKeys, requirements, taken, targetReason, type Dispense } from '../shared/engine/dispense.js';
 import { masterSchema, type MasterDoc } from '../shared/master/schema.js';
 import { call, freshApp, login, proofFor, seedUser, TEST_DATABASE_URL, type TestApp } from './helpers.js';
 import { ev, tablet } from './engine-fixture.js';
@@ -53,16 +53,17 @@ describe('the requirement and the weighings, worked out in the engine', () => {
     const api = requirements(tablet(), [ev('started', '1.1.0.1'), ev('value', '1.1.0.1', { payload: { values: lot } })], new Date()).find((r) => r.lineKey === 'api')!;
     // 100.0 mg/mL × 100 L = 10.000 kg; × 100 / (99.1 × (100 − 0.4) / 100) on the dried basis.
     expect(api).toMatchObject({ targetLot: 'API-1', unit: 'kg' });
-    // Fix 30 Nov 2026: published as weighed and checked (3 decimals, at least 4 significant figures), never 50 digits.
-    expect(api.target).toBe((10 * 100 / (99.1 * 0.996)).toFixed(3));
+    // Loop round 3 (1 Dec 2026): published as worked out, to 12 significant figures (MMS shows it at its readability).
+    expect(api.target).toMatch(/^\d+\.\d{10}$/);
+    expect(Number(api.target)).toBeCloseTo(10 * 100 / (99.1 * 0.996), 9);
   });
 
-  it('fix 30 Nov 2026 (TL260009): a small target is published and checked as the step shows it (4 significant figures), so MMS and TrueBatch agree', () => {
+  it('fix 30 Nov 2026 (TL260009): a small target is shown to 4 significant figures, published and checked as worked out, so MMS and TrueBatch agree', () => {
     const d = tablet();
     // A line of 0.2014074… mg per mL: 0.020140743… kg for the 100 L batch (the assay-adjusted API target of the run).
     d.formula.find((l) => l.key === 'pvp')!.mg = '0.201407435156876';
     const [r] = requirements(d, [], new Date());
-    expect([r!.target, r!.unit]).toEqual(['0.02014', 'kg']);
+    expect([r!.target, r!.unit]).toEqual(['0.0201407435157', 'kg']);
     const at = (net: string) => evaluate(d, [ev('started', '0.1.0.1'), ev('value', '0.1.0.1', { payload: { values: { gross: { value: net, unit: 'kg' }, tare: { value: '0', unit: 'kg' } } } })], { stage: 0, sub: 1, step: 0, round: 1 },
       { gross: { value: net, unit: 'kg' }, tare: { value: '0', unit: 'kg' } });
     const out = at('0.0200');
@@ -294,7 +295,7 @@ describe('batch_requirement_v1: what each weighing step must dispense, read by M
     const s = await stepOf(b.id, '1.1.0.1');
     const api = (await published(b.batchNo)).find((r) => r.line_key === 'api')!;
     expect(api).toMatchObject({ target_lot_number: 'API-OK', unit: 'kg', target_reason: null });
-    expect(api.target_quantity).toBe((s.results.target as { toWeigh?: string }).toWeigh);
+    expect(api.target_quantity).toBe(fullTarget((s.results.target as { value: string }).value));
     // The lactose compensates the API's adjusted quantity (T10): known now, and not a target of a lot.
     const lac = (await published(b.batchNo)).find((r) => r.line_key === 'lactose')!;
     expect(lac.target_quantity).not.toBeNull();
@@ -333,7 +334,7 @@ describe('the weighing step takes MMS\'s weighings (link on)', () => {
       values ('${b.batchNo}', 'pvp', 'MAT-003', '${PVP}', 'PVP-2', 9, 5, 1, 4, 'kg', 'BAL-01', 'truebatch')`);
     const shown = (await as('asha', 'GET', `/api/batches/${b.id}/dispense?key=0.1.0.1`)).json() as { link: string; rows: Dispense[]; net: { value: string; unit: string }; lot: string };
     expect(shown).toMatchObject({ link: 'ok', lot: 'PVP-1', net: { value: '1.000', unit: 'kg' } });
-    expect(shown.rows.map((r) => [r.containerNo, r.gross, r.tare, r.net, r.unit, r.balanceCode])).toEqual([[1, '0.700', '0.100', '0.600', 'kg', 'BAL-01'], [2, '500', '100', '400', 'g', 'BAL-01']]);
+    expect(shown.rows.map((r) => [r.containerNo, r.gross, r.tare, r.net, r.unit, r.balanceCode])).toEqual([[1, '0.700', '0.100', '0.600', 'kg', 'BAL-01'], [2, '500.00', '100.00', '400.00', 'g', 'BAL-01']]);
     const r = await take(b.id, '0.1.0.1');
     expect(r.statusCode, r.body).toBe(200);
     const s = await stepOf(b.id, '0.1.0.1');
@@ -490,7 +491,7 @@ describe('dispensing ahead: the lot MMS picked before the batch record has one (
     expect(s.source.lot!.shown).toMatch(/^Lot API-OK picked in MMS by STORE ONE at 2026-12-01T04:30:00\.000Z \(FEFO\); MMS lot API-OK: approved/);
     const api = await apiReq(b.batchNo);
     expect(api).toMatchObject({ target_lot_number: 'API-OK', target_reason: null, unit: 'kg' });
-    expect(api.target_quantity).toBe((s.results.target as { toWeigh?: string }).toWeigh);
+    expect(api.target_quantity).toBe(fullTarget((s.results.target as { value: string }).value));
     expect((await published(b.batchNo)).find((r) => r.line_key === 'lactose')!.target_quantity).not.toBeNull();
     // One insert-only value event, by the server (no person), with the pick; taken once.
     expect(await pickEvents(b.id)).toEqual([{ person_id: null, pick: expect.objectContaining({ lot: 'API-OK', pickedBy: 'STORE ONE' }) }]);
@@ -515,7 +516,7 @@ describe('dispensing ahead: the lot MMS picked before the batch record has one (
     const second = await apiReq(b.batchNo);
     expect(second.target_lot_number).toBe('API-2');
     expect(second.target_quantity).not.toBe(first.target_quantity);
-    expect(second.target_quantity).toBe((s.results.target as { toWeigh?: string }).toWeigh);
+    expect(second.target_quantity).toBe(fullTarget((s.results.target as { value: string }).value));
     expect(await problems(record(b.id, '1.1.0.1', { lot: 'API-OK' }))).toEqual(['Lot API-2 picked in MMS by STORE ONE at 2026-12-01T05:00:00.000Z (changed: API-OK is short) for this line: '
       + 'this step weighs that lot. To weigh lot API-OK, change the pick in MMS (MMS allows it while the line has no weighing).']);
     expect((await record(b.id, '1.1.0.1', { lot: 'API-2' })).statusCode).toBe(200);

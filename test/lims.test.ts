@@ -4,7 +4,7 @@ import { connect, type Sql } from '../server/db.js';
 import { links } from '../server/links.js';
 import { findBlock } from '../shared/blocks/index.js';
 import { blockProblems, type Block, type BlockField } from '../shared/blocks/format.js';
-import { answersField, coaRefusal, fieldRefusal, inProcessFit, inProcessText, ipcCodes, labRequestId, labTests, requestFits, resultRefusal, sameUnit, type Coa, type QcResult } from '../shared/engine/lims.js';
+import { answersField, coaRefusal, fieldRefusal, inProcessFit, inProcessText, ipcCodes, labRequestId, labTests, requestFits, resultRefusal, sameUnit, type Coa, type QcResult, requestStep } from '../shared/engine/lims.js';
 import { masterChecks } from '../shared/master/checks.js';
 import { Dec, roundHalfUp, t14ContentUniformity } from '../shared/templates/index.js';
 import { qcReportText } from '../shared/engine/release.js';
@@ -39,7 +39,7 @@ describe('the QLIMS rules (shared/engine/lims.ts): only an approved CoA of this 
     ['of a stability sample', { purpose: 'stability' }, 'CoA COA26001 is of a stability sample: only the release CoA of batch TL260001 may be used.'],
     // Fix 30 Nov 2026 (TL260009): a release sample tested on the in-process specification (coa_v1.spec_type), or of a lab request.
     ['on an in-process specification', { specType: 'In-process', specNumber: 'SPEC-IP-P' }, 'CoA COA26001 is on the in-process specification SPEC-IP-P v1: only a CoA on the release specification of batch TL260001 may be used. Ask QC to test the release sample on the release specification in QLIMS.'],
-    ['of a lab request', { requestId: 'TL260001/1.1.4.1' }, 'CoA COA26001 is on in-process request TL260001/1.1.4.1: only a CoA on the release specification of batch TL260001 may be used. Ask QC to test the release sample on the release specification in QLIMS.'],
+    ['of a lab request', { requestId: 'TL260001/1.1.4.1' }, 'CoA COA26001 is on in-process request of step 2.5: only a CoA on the release specification of batch TL260001 may be used. Ask QC to test the release sample on the release specification in QLIMS.'],
     ['of an in-process sample', { purpose: 'in_process', specType: 'In-process' }, 'CoA COA26001 is of an in-process sample: only the release CoA of batch TL260001 may be used.'],
   ] as [string, Partial<Coa>, string][])('TL-21 a CoA %s may not be used', (_, o, why) => {
     expect(coaRefusal(coa(o), batch)).toBe(why);
@@ -284,8 +284,8 @@ describe('the in-process rules (shared/engine/lims.ts): this step\'s request, th
 
   it('TL-14 an approved in-process report of this step\'s request may be used; another request, a release CoA or an unapproved report not', () => {
     expect(coaRefusal(ipr(), want)).toBeNull();
-    expect(coaRefusal(ipr({ requestId: 'TL260001/0.1.1.1' }), want)).toBe(`In-process report IPR2600001 is for request TL260001/0.1.1.1, not request ${req} (this step) or an earlier round of it.`);
-    expect(coaRefusal(ipr({ purpose: 'release', requestId: null }), want)).toBe(`CoA IPR2600001 is of a release sample: only an in-process report of request ${req} (this step) may be used.`);
+    expect(coaRefusal(ipr({ requestId: 'TL260001/0.1.1.1' }), want)).toBe(`In-process report IPR2600001 is for request of step 1.2, not request of ${requestStep(req)} (this step) or an earlier round of it.`);
+    expect(coaRefusal(ipr({ purpose: 'release', requestId: null }), want)).toBe(`CoA IPR2600001 is of a release sample: only an in-process report of request of ${requestStep(req)} (this step) may be used.`);
     expect(coaRefusal(ipr({ decision: 'REJECTED' }), want)).toMatch(/not approved in QLIMS/);
     expect(coaRefusal(ipr({ lotNumber: 'TL260002' }), want)).toBe('CoA IPR2600001 is for batch TL260002, not batch TL260001.');
     // ... and an in-process report is never the batch's release CoA.
@@ -303,14 +303,14 @@ describe('the in-process rules (shared/engine/lims.ts): this step\'s request, th
     expect(requestFits(null, req)).toBe(false);
     const w3 = { ...batch, request: 'TL260001/0.1.0.3' };
     expect(coaRefusal(ipr(), w3)).toBeNull();
-    expect(coaRefusal(ipr({ requestId: 'TL260001/0.1.0.4' }), w3)).toBe('In-process report IPR2600001 is for request TL260001/0.1.0.4, not request TL260001/0.1.0.3 (this step) or an earlier round of it.');
+    expect(coaRefusal(ipr({ requestId: 'TL260001/0.1.0.4' }), w3)).toBe('In-process report IPR2600001 is for request of step 1.1 · round 4, not request of step 1.1 · round 3 (this step) or an earlier round of it.');
   });
 
   it('round 43: the record says which round\'s sample was used and when it was sampled (a step without rounds: when its request opened)', () => {
     const x = r(L1_PASS);
-    expect(inProcessText(x, req, { round: 1, at: '2026-11-19T05:10:00.000Z' })).toBe(`QLIMS in-process report IPR2600001: Content uniformity (request ${req}, sampled in round 1 at 2026-11-19T05:10:00.000Z), 10 values, acceptance value ${av(L1_PASS)} % as reported, analysis LA26009`);
-    expect(inProcessText(x, req, { at: '2026-11-19T05:10:00.000Z' })).toContain(`(request ${req}, requested 2026-11-19T05:10:00.000Z), 10 values`);
-    expect(inProcessText(x, req)).toContain(`(request ${req}), 10 values`);
+    expect(inProcessText(x, req, { round: 1, at: '2026-11-19T05:10:00.000Z' })).toBe(`QLIMS in-process report IPR2600001: Content uniformity (request of ${requestStep(req)}, sampled in round 1 at 2026-11-19T05:10:00.000Z), 10 values, acceptance value ${av(L1_PASS)} % as reported, analysis LA26009`);
+    expect(inProcessText(x, req, { at: '2026-11-19T05:10:00.000Z' })).toContain(`(request of ${requestStep(req)}, requested 2026-11-19T05:10:00.000Z), 10 values`);
+    expect(inProcessText(x, req)).toContain(`(request of ${requestStep(req)}), 10 values`);
   });
 
   it('round 43: a field whose unit is not set is not asked for (none of Tablets\' in-process fields: their unit is fixed)', () => {
@@ -474,7 +474,7 @@ describe('an in-process result picked from QLIMS: blend uniformity', () => {
       where c.lot_number in ($2, $3) and r.test_key = 'cu' and r.result_id <> $1 and coalesce(array_length(r.individual_values, 1), 0) = 10`, [good.resultId, b.batchNo, other.batchNo])).map((x) => x.id as string);
     expect(ids).toHaveLength(5);
     for (const id of ids) {
-      expect(await problems(recordAt(b.id, key, { results: { lims: id } }))).toEqual([`Content at 10 locations (% of label claim): that result is not a result in % of an approved in-process report of request ${b.batchNo}/${key} (this step) in QLIMS.`]);
+      expect(await problems(recordAt(b.id, key, { results: { lims: id } }))).toEqual([`Content at 10 locations (% of label claim): that result is not a result in % of an approved in-process report of request of ${requestStep(`${b.batchNo}/${key}`)} (this step) in QLIMS.`]);
     }
   });
 
@@ -484,12 +484,12 @@ describe('an in-process result picked from QLIMS: blend uniformity', () => {
   });
 
   it('TL-14 while QLIMS answers typing the results is refused; the pick fills the 10 locations in QLIMS\'s order and the block\'s calculations run on them', async () => {
-    expect(await problems(recordAt(b.id, key, { results: BU }))).toEqual([`Content at 10 locations (% of label claim) comes from QLIMS: pick the result of in-process request ${b.batchNo}/${key} once QC has approved it there.`]);
+    expect(await problems(recordAt(b.id, key, { results: BU }))).toEqual([`Content at 10 locations (% of label claim) comes from QLIMS: pick the result of in-process request of ${requestStep(`${b.batchNo}/${key}`)} once QC has approved it there.`]);
     expect((await recordAt(b.id, key, { results: { lims: good.resultId } })).statusCode).toBe(200);
     const s = (await stepOf(b.id, key)) as StepJson & { results: Record<string, { ok: boolean; value: string; shown: string }> };
     expect(s.values.results).toEqual(BU.map((value) => ({ value, unit: '%' })));
     expect(s.source.results).toEqual({ from: 'lims', asOf: null, ref: good.resultId, request: `${b.batchNo}/${key}`,
-      shown: expect.stringMatching(new RegExp(`^QLIMS in-process report ${good.number}: Uniformity \\(request ${b.batchNo}/${key.replace(/\./g, '\\.')}, requested \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z\\), 10 values, mean ${mean(BU).replace('.', '\\.')} % as reported, analysis LA26009$`)) });
+      shown: expect.stringMatching(new RegExp(`^QLIMS in-process report ${good.number}: Uniformity \\(request of ${requestStep(`${b.batchNo}/${key}`)!.replace(/\./g, '\\.')}, requested \\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z\\), 10 values, mean ${mean(BU).replace('.', '\\.')} % as reported, analysis LA26009$`)) });
     // The mean and RSD (T7) and each location (C3) as on typed values.
     const typed = await issue([buStep]);
     await as('asha', 'POST', `/api/batches/${typed.id}/steps/${key}/start`, {});
@@ -505,7 +505,7 @@ describe('an in-process result picked from QLIMS: blend uniformity', () => {
   it('TL-22 the batch record PDF shows the values from QLIMS with the report and request', async () => {
     const l = (await loadBatch(t.sql, b.id))!;
     const pdf = pdfJson(batchRecordDoc(await recordInput(t.sql, l, t.master), 'ASHA', new Date(), false));
-    expect(pdf).toContain(`from QLIMS in-process report ${good.number}: Uniformity (request ${b.batchNo}/${key}, requested `);
+    expect(pdf).toContain(`from QLIMS in-process report ${good.number}: Uniformity (request of ${requestStep(`${b.batchNo}/${key}`)}, requested `);
   });
 
   it('TL-14 QLIMS down: the 10 results are typed from the QC report (a second person checks them, QA sees them); a pick is refused', async () => {
@@ -546,7 +546,7 @@ describe('an in-process result picked from QLIMS: the bulk test, six single figu
   });
 
   it('TL-14 while QLIMS answers typing is refused; each pick fills its field with QLIMS\'s figure in the field\'s unit', async () => {
-    expect(await problems(recordAt(b.id, key, { viscosity: '85' }))).toEqual([`Viscosity comes from QLIMS: pick the result of in-process request ${b.batchNo}/${key} once QC has approved it there.`]);
+    expect(await problems(recordAt(b.id, key, { viscosity: '85' }))).toEqual([`Viscosity comes from QLIMS: pick the result of in-process request of ${requestStep(`${b.batchNo}/${key}`)} once QC has approved it there.`]);
     const r = await recordAt(b.id, key, { ph: { lims: ids.pH }, density: { lims: ids.Density }, viscosity: { lims: ids.Viscosity }, assay: { lims: ids.Assay },
       ethanol: { lims: ids.Alcohol }, preservative: { lims: ids.Preservative } });
     expect(r.statusCode, r.body).toBe(200);
@@ -559,7 +559,7 @@ describe('an in-process result picked from QLIMS: the bulk test, six single figu
 
   it('TL-14 a list of 10 values, or a viscosity in %, is not the assay\'s or the viscosity\'s one figure', async () => {
     expect(await problems(recordAt(b.id, key, { assay: { lims: ids.list } }))).toEqual([expect.stringMatching(/^Assay of 10 of in-process report IPR26\d+ is a list of 10 values: Assay \(% of target\) takes one result\.$/)]);
-    expect(await problems(recordAt(b.id, key, { viscosity: { lims: ids.Assay } }))).toEqual([`Viscosity: that result is not a result in mPa·s of an approved in-process report of request ${b.batchNo}/${key} (this step) in QLIMS.`]);
+    expect(await problems(recordAt(b.id, key, { viscosity: { lims: ids.Assay } }))).toEqual([`Viscosity: that result is not a result in mPa·s of an approved in-process report of request of ${requestStep(`${b.batchNo}/${key}`)} (this step) in QLIMS.`]);
   });
 
   it('TL-14 QLIMS down: the figures are typed from the QC report, marked typed by hand; a pick is refused', async () => {
@@ -608,7 +608,7 @@ describe('round 43: an in-process result of an earlier round of the same step', 
     const s = await stepOf(b.id, '0.1.0.2');
     expect((s.values.results as unknown[]).length).toBe(10);
     expect(s.source.results).toMatchObject({ from: 'lims', ref: first.resultId, request: `${b.batchNo}/0.1.0.1`,
-      shown: expect.stringMatching(new RegExp(`\\(request ${b.batchNo}/0\\.1\\.0\\.1, sampled in round 1 at .+\\), 10 values`)) });
+      shown: expect.stringMatching(new RegExp(`\\(request of step 1\\.1, sampled in round 1 at .+\\), 10 values`)) });
     expect((await requests(b.batchNo)).map((r) => [r.step_key, r.status])).toEqual([['0.1.0.1', 'done'], ['0.1.0.2', 'open']]);
     const d2 = await done('0.1.0.2');
     expect(d2.statusCode, d2.body).toBe(200);
@@ -621,7 +621,7 @@ describe('round 43: an in-process result of an earlier round of the same step', 
     expect((await as('asha', 'POST', `/api/batches/${b.id}/steps/0.1.0.3/start`, {})).statusCode).toBe(200);
     expect((await ipPicks(b.id, '0.1.0.3')).results.map((r) => r.coaNumber)).toEqual([third.number]);
     expect(await problems(recordAt(b.id, '0.1.0.3', { results: { lims: first.resultId } })))
-      .toEqual([`Content at 10 locations (% of label claim): in-process report ${first.number} (request ${b.batchNo}/0.1.0.1) was used in another round of this step: one result fills one round.`]);
+      .toEqual([`Content at 10 locations (% of label claim): in-process report ${first.number} (request of step 1.1) was used in another round of this step: one result fills one round.`]);
   });
 
   it('the round that ends the rounds closes the requests no round picked (cancelled); the picked ones stay done', async () => {
@@ -682,7 +682,7 @@ describe('round 43: a step started before QLIMS in-process requests', () => {
     const c = await issue([buRounds()]);
     await as('asha', 'POST', `/api/batches/${c.id}/steps/${key}/start`, {});
     expect(await problems(recordAt(c.id, key, { results: L1_PASS })))
-      .toEqual([`Content at 10 locations (% of label claim) comes from QLIMS: pick the result of in-process request ${c.batchNo}/${key} once QC has approved it there.`]);
+      .toEqual([`Content at 10 locations (% of label claim) comes from QLIMS: pick the result of in-process request of ${requestStep(`${c.batchNo}/${key}`)} once QC has approved it there.`]);
   });
 });
 

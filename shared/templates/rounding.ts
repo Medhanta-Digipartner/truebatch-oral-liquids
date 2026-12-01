@@ -40,6 +40,8 @@ export interface Check {
   readonly level: Level;
   /** The rounded figure that decided, e.g. "95.0 %". */
   readonly rounded: string;
+  /** A reading typed in the step, as typed ("12.5 kg/h"): the headline shows it, not the figure rounded to the limit. */
+  readonly recorded?: string;
   readonly shown: string;
 }
 
@@ -91,8 +93,11 @@ function describe(b: Band, unit: string, lowStrict: boolean, highStrict: boolean
   return `${highStrict ? 'less than' : 'not more than'} ${b.highText ?? ''}${u}`;
 }
 
-/** Compares a full-precision value (in `valueUnit`) with a limit. */
-export function checkLimit(value: Dec, valueUnit: Unit | string, limit: Limit): Check {
+/**
+ * Compares a full-precision value (in `valueUnit`) with a limit. `written`: the value as typed with its unit, for a
+ * reading recorded in the step ("12.5 kg/h rounded to 0 decimals … = 13 kg/h", not "12.50 kg/h").
+ */
+export function checkLimit(value: Dec, valueUnit: Unit | string, limit: Limit, written?: string): Check {
   const vu = typeof valueUnit === 'string' ? findUnit(valueUnit) : valueUnit;
   const lu = findUnit(limit.unit ?? '');
   if (vu === undefined) refuse(`The value's unit "${String(valueUnit)}" is not in the unit list`);
@@ -114,17 +119,18 @@ export function checkLimit(value: Dec, valueUnit: Unit | string, limit: Limit): 
   const where = inside(r, action, ls, hs);
   // The rounding is written out only when it changed the value ("0.03333… min rounded to 0 decimals … = 0 min");
   // otherwise the value as checked, plainly ("0 nos; limit not more than 0 nos").
-  const rounding = v.eq(r) ? '' : `${shownNumber(v, lu.symbol, { decimals: action.decimals + 2 })}${u} rounded to ${action.decimals} decimal${action.decimals === 1 ? '' : 's'} (as the limit is written) = `;
+  const typed = written !== undefined && vu.symbol === lu.symbol ? written : undefined;
+  const rounding = v.eq(r) ? '' : `${typed ?? `${shownNumber(v, lu.symbol, { decimals: action.decimals + 2 })}${u}`} rounded to ${action.decimals} decimal${action.decimals === 1 ? '' : 's'} (as the limit is written) = `;
   const head = `${rounding}${rText}${u}; limit ${describe(action, lu.symbol, ls, hs)}`;
   if (where !== 'ok') {
-    return { pass: false, level: 'fail', rounded: `${rText}${u}`, shown: `${head}: OUT OF LIMITS (${where === 'low' ? 'below the lower' : 'above the upper'} limit)` };
+    return { pass: false, level: 'fail', rounded: `${rText}${u}`, ...(typed ? { recorded: typed } : {}), shown: `${head}: OUT OF LIMITS (${where === 'low' ? 'below the lower' : 'above the upper'} limit)` };
   }
   if (alert !== undefined) {
     const ra = roundHalfUp(v, alert.decimals);
     const raText = ra.toFixed(alert.decimals);
     if (inside(ra, alert, false, false) !== 'ok') {
-      return { pass: true, level: 'alert', rounded: `${raText}${u}`, shown: `${head}: within limits, but ${raText}${u} is outside the alert limits ${describe(alert, lu.symbol, false, false)}: ALERT` };
+      return { pass: true, level: 'alert', rounded: `${raText}${u}`, ...(typed ? { recorded: typed } : {}), shown: `${head}: within limits, but ${raText}${u} is outside the alert limits ${describe(alert, lu.symbol, false, false)}: ALERT` };
     }
   }
-  return { pass: true, level: 'pass', rounded: `${rText}${u}`, shown: `${head}: within limits` };
+  return { pass: true, level: 'pass', rounded: `${rText}${u}`, ...(typed ? { recorded: typed } : {}), shown: `${head}: within limits` };
 }
