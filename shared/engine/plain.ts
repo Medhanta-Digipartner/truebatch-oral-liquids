@@ -4,6 +4,13 @@
  * the stored result is never changed.
  */
 import type { Stored } from './values.js';
+import { plantText } from '../plant-time.js';
+
+/**
+ * Loop round 5 (1 Dec 2026, Injectables D15): the results out of limits when a value was changed, as the "was" note
+ * shows them: every time stamp in plant time ("End − Start" was printed as raw UTC). `full` for the printed record.
+ */
+export const outOfLimitsThen = (out: readonly string[], full = false) => plantText(out.join('; '), full);
 
 // The verdict at the end of a worked line ("…: PASS", "…: pass", "…: within limits", "…: OUT OF LIMITS (…)"), said once
 // elsewhere; a demo note after it stays.
