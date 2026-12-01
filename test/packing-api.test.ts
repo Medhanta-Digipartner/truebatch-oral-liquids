@@ -486,8 +486,10 @@ describe('a packing batch from a released bulk batch', () => {
     // Nor who released it: null until QA releases.
     expect(await t.owner.unsafe(`select distinct released_at, released_by from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TL260004'`))
       .toEqual([{ released_at: null, released_by: null }]);
-    expect((await cols('packing_batch_v1')).split(', ').slice(-6)).toEqual(['shippers numeric', 'good_quantity numeric', 'good_unit text', 'yield_percent numeric',
-      'released_at timestamp with time zone', 'released_by text']);
+    expect((await cols('packing_batch_v1')).split(', ').slice(-10)).toEqual(['shippers numeric', 'good_quantity numeric', 'good_unit text', 'yield_percent numeric',
+      'released_at timestamp with time zone', 'released_by text',
+      // Fix round 3 (0118): the bulk issued and when the batch was done with it, for the Logbook's holding tank (its D-89).
+      'bulk_batch_number text', 'bulk_issued numeric', 'bulk_unit text', 'bulk_done_at timestamp with time zone']);
   });
 
   it('pull, don\'t type: the bulk issued is what is left of the bulk batch\'s good quantity in L (batch_fact_v1.good_quantity, good_unit) less what other packing batches were issued; a part issue may be typed, more is refused', async () => {
@@ -534,6 +536,12 @@ describe('a packing batch from a released bulk batch', () => {
     const again = await issue({ line: 'ln-4', bulk: 'TL260006' });
     expect(again.statusCode, again.body).toBe(200);
     expect((await get((again.json() as { id: number }).id)).steps[0]!.values.quantity).toEqual({ value: '80', unit: 'L' });
+    // Fix round 3 (0118, the Logbook's D-89): each packing batch names its bulk, what it was issued less what went back when
+    // terminated, and when it was done with the bulk (filling stage closed, approved or terminated); null while it fills.
+    const bulks = async (no: string) => t.owner.unsafe(`select bulk_issued::text as issued, bulk_unit as unit, bulk_done_at is not null as done
+      from ${t.schema}_report.packing_batch_v1 where bulk_batch_number = $1 order by issued_at, batch_number`, [no]);
+    expect(await bulks('TL260006')).toEqual([{ issued: '400.000', unit: 'L', done: false }, { issued: '0.000', unit: 'L', done: true }, { issued: '80.000', unit: 'L', done: false }]);
+    expect(await bulks('TL260001')).toEqual([{ issued: '615.000', unit: 'L', done: true }]);
     // A bulk TrueBatch Oral Liquids gives in another unit than the master fills is refused, never converted.
     await t.owner.unsafe(`update ${TB}.batch_fact_v1 set good_unit = 'kg' where batch_number = 'TL260006'`);
     expect((await issue({ line: 'ln-5', bulk: 'TL260006' })).json())

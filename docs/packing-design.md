@@ -102,6 +102,11 @@ QA release of the packed batch. Built the Logbook way, as TrueBatch Oral Liquids
   pulls it with the bulk (field `tank`, never typed) and packing publishes the tank in use from the issue until its
   filling stage closes (`packing/migrations/0116`). The Logbook shows the tank holding the bulk, then in use by the
   packing batch, then dirty once filled (its D-88).
+  Fix round 3 (1 Dec 2026): `packing_batch_v1` also names the bulk issued (`bulk_batch_number`), what was issued net of
+  what went back when terminated (`bulk_issued`, `bulk_unit`) and when the batch was done with it (`bulk_done_at`: its
+  filling stage closed, or approved or terminated; `packing/migrations/0118`). The Logbook ends the hold once the bulk
+  is all issued (the issues reach the bulk's `good_quantity`) and every packing batch of it is done with it, also for a
+  batch issued before the tank was recorded (its D-89), so a new bulk transfer into that tank is not refused.
 - **Capping** (loop round 2): the closure checked is the packing master's (`pack.closure`, named with the step), never
   picked; a child-resistant cap makes "Child-resistant closure engages" required (another closure does not ask it); at
   least one bottle is checked each round, or the master's sample size (`sample`), else the step cannot be signed.
