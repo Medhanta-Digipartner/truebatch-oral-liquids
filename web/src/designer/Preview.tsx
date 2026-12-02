@@ -7,7 +7,7 @@ import { masterSchema, type MasterDoc } from '../../../shared/master/schema.js';
 import { dispensing, type LotValues } from './example.js';
 import { batchText } from '../../../shared/engine/values.js';
 import { settingText } from './sentences.js';
-import { grouped, qtyText } from './model.js';
+import { grouped, qtyText, workedText } from './model.js';
 import { Decimal } from './ui.js';
 
 const FIELDS: { k: keyof LotValues; label: string; when: (a: NonNullable<MasterDoc['formula'][number]['adjust']>) => boolean }[] = [
@@ -59,7 +59,7 @@ export function Preview({ doc: raw }: { doc: MasterDoc }) {
                   <td><b>{line.code}</b><span className="cell-sub">{line.name}{line.adjust?.compensates?.length ? ' · compensating filler' : ''}</span></td>
                   <td className="num nowrap">{qtyText(standard)}</td>
                   <td className="num nowrap"><b>{qtyText(a ?? standard)}</b></td>
-                  <td className="small">{a ? (a.ok ? a.shown : <span className="error">{a.message}</span>) : <span className="muted">not adjusted</span>}</td>
+                  <td className="small">{a ? (a.ok ? workedText(a.shown, line.name) : <span className="error">{a.message}</span>) : <span className="muted">not adjusted</span>}</td>
                 </tr>
               ))}
             </tbody>

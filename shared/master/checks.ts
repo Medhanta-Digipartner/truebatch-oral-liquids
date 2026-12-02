@@ -325,9 +325,10 @@ const SIZE = /\b(d\s?\(?0?\.?[159]0?\)?|d10|d50|d90|dv\d+|particle size|surface 
 const RATIO = /\d+(\.\d+)?\s*(:\s*\d+(\.\d+)?|%(\s*w\/w)?)/;
 
 /** A warning the author answers (kept under its key while the warning reads the same); the choice once answered. */
-const asker = (doc: MasterDoc, out: Problem[]) => (path: string, key: string, message: string, options: string[], needsReason = false) => {
+// `was`: the warning's earlier wording, whose answers still count (screen round 2 Dec 2026, D6).
+const asker = (doc: MasterDoc, out: Problem[]) => (path: string, key: string, message: string, options: string[], needsReason = false, was?: string) => {
   const a = doc.answers?.[key];
-  const ok = a && (a.about === message || a.about === plainWords(message)) && options.includes(a.choice) && (!needsReason || a.reason.trim() !== '');
+  const ok = a && [message, was].some((m) => m !== undefined && (a.about === m || a.about === plainWords(m))) && options.includes(a.choice) && (!needsReason || a.reason.trim() !== '');
   out.push({ level: 'warning', path, message, question: { key, options, needsReason, ...(ok ? { answer: a } : {}) } });
   return ok ? a.choice : undefined;
 };
@@ -344,7 +345,11 @@ function calculationChecks(doc: MasterDoc, out: Problem[]): void {
     if (l.role === 'api' && (salt || SALT_WORD.test(l.name))) {
       const formulaForm = salt?.from.name || l.name;
       const other = salt ? salt.to.name || 'the dispensed form' : 'the base, acid or element';
-      const basis = ask(`formula[${i}]`, `label-basis/${l.key}`, `Label claim for this master's market: is the strength of ${l.name} stated as ${formulaForm} or as ${other}? The formula gives ${l.mg ?? '?'} mg of ${formulaForm} per ${perWhat(doc)}.`, [`as ${formulaForm}`, `as ${other}`]);
+      // Screen round 2 Dec 2026 (D6): a line without a salt factor is named once (its long name read three times).
+      const was = `Label claim for this master's market: is the strength of ${l.name} stated as ${formulaForm} or as ${other}? The formula gives ${l.mg ?? '?'} mg of ${formulaForm} per ${perWhat(doc)}.`;
+      const basis = ask(`formula[${i}]`, `label-basis/${l.key}`, formulaForm === l.name
+        ? `Label claim for this master's market: is the strength of ${l.name} stated as the salt, as written in the formula, or as ${other}? The formula gives ${l.mg ?? '?'} mg per ${perWhat(doc)}.`
+        : was, [`as ${formulaForm}`, `as ${other}`], false, was);
       if (l.labelClaim && l.mg !== undefined) labelClaim(`formula[${i}].labelClaim`, l, l.labelClaim, l.mg, basis, l.name);
     } else if (l.role === 'api') {
       if (l.labelClaim && l.mg !== undefined) labelClaim(`formula[${i}].labelClaim`, l, l.labelClaim, l.mg, `as ${l.name}`, l.name);

@@ -14,7 +14,9 @@ export function CheckPanel({ doc, state, problems, invalid, onGo, onAnswer }: { 
   const later = past ? problems?.filter(blocking).length ?? 0 : 0;
   const errors = past ? 0 : problems?.filter((p) => p.level === 'error').length ?? 0;
   const open = past ? 0 : problems?.filter((p) => p.level === 'warning' && blocking(p)).length ?? 0;
-  const warnings = problems?.filter((p) => p.level === 'warning' && !blocking(p)).length ?? 0;
+  // Screen round 2 Dec 2026 (D6): an answered warning is not "to look at" any more; it stays listed with its answer.
+  const warnings = problems?.filter((p) => p.level === 'warning' && !blocking(p) && !p.question?.answer).length ?? 0;
+  const answered = problems?.filter((p) => p.level === 'warning' && p.question?.answer).length ?? 0;
   return (
     <aside className="check-panel" aria-label="Master check">
       <div className="cp-head">
@@ -26,12 +28,12 @@ export function CheckPanel({ doc, state, problems, invalid, onGo, onAnswer }: { 
         : problems && (
           <>
             {later ? <p className="muted small" role="note">ℹ️ Approved before {later === 1 ? 'this check' : 'these checks'} existed; a new version will need: {[...new Set(problems.filter(blocking).map((p) => placeLabel(doc, p.path)))].join(', ')} (ℹ️ below).{warnings ? ` · ${warnings} ⚠️ to look at` : ''}</p>
-              : <p className="muted small">{errors ? `${errors} ⛔ to fix before review` : 'No ⛔'}{open ? ` · ${open} ⚠️ to answer before review` : ''}{warnings ? ` · ${warnings} ⚠️ to look at` : ''}</p>}
+              : <p className="muted small">{errors ? `${errors} ⛔ to fix before review` : 'No ⛔'}{open ? ` · ${open} ⚠️ to answer before review` : ''}{warnings ? ` · ${warnings} ⚠️ to look at` : ''}{answered ? ` · ${answered} answered` : ''}</p>}
             <ul className="cp-list">
               {problems.map((p, i) => (
-                <li key={i} className={past && blocking(p) ? 'info' : p.level}>
+                <li key={i} className={past && blocking(p) ? 'info' : p.question?.answer ? `${p.level} answered` : p.level}>
                   <button type="button" onClick={() => onGo(p.path)}>
-                    <span className="cp-icon" aria-label={past && blocking(p) ? 'For a new version' : p.level === 'error' ? 'Error' : p.level === 'info' ? 'Information' : 'Warning'}>{past && blocking(p) || p.level === 'info' ? 'ℹ️' : p.level === 'error' ? '⛔' : '⚠️'}</span>
+                    <span className="cp-icon" aria-label={past && blocking(p) ? 'For a new version' : p.level === 'error' ? 'Error' : p.level === 'info' ? 'Information' : p.question?.answer ? 'Answered' : 'Warning'}>{past && blocking(p) || p.level === 'info' ? 'ℹ️' : p.level === 'error' ? '⛔' : p.question?.answer ? '✓' : '⚠️'}</span>
                     <span><span className="cp-where">{placeLabel(doc, p.path)}</span>{p.message}</span>
                   </button>
                   {p.question && <AnswerBox key={p.question.key} p={p} onAnswer={onAnswer} />}

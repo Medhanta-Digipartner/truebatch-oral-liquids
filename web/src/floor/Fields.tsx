@@ -19,7 +19,7 @@ const FIGURE_WORD: Record<string, string> = { mean: 'mean', AV: 'AV' };
  * One field as the block describes it. Live (onSave): a typed value is saved when the person leaves the field, a tap
  * on yes/no, a choice or a machine saves at once (TL-04). In a dialog (onChange) it only reports the value.
  */
-export function FieldInput({ f, unit, saved, picks = [], note, options = [], results, inProcess, disabled, out, onSave, onChange }: {
+export function FieldInput({ f, unit, saved, picks = [], note, options = [], loading, results, inProcess, disabled, out, onSave, onChange }: {
   f: BlockField; unit: string; saved?: Value; picks?: PickItem[]; disabled?: boolean;
   // An in-process QC field (f.qc 'in_process') while LIMS answers (typing is refused then); undefined while LIMS is
   // absent or down, when it is typed from the QC report (a list: its readings, as before).
@@ -32,6 +32,8 @@ export function FieldInput({ f, unit, saved, picks = [], note, options = [], res
   note?: readonly (string | null)[] | string | null;
   // A lot: the lots a link offers, to pick from (typing stays possible when the link is absent or down).
   options?: string[];
+  // The lots still being read (screen round 2 Dec 2026, D4): "Loading lots from MMS…", not "type the lot number".
+  loading?: boolean;
   // Readings out of their band (from the results), shown red.
   out?: Set<number>;
   onSave?: (raw: Raw | Pick) => Promise<void>; onChange?: (raw: Raw | Pick) => void;
@@ -148,7 +150,7 @@ export function FieldInput({ f, unit, saved, picks = [], note, options = [], res
   } else {
     input = <>
       <input id={id} className="text" type={f.date ? 'date' : 'text'} autoComplete="off" value={raw as string} disabled={disabled} maxLength={f.kind === 'lot' ? 60 : 2000} list={options.length ? `${id}-list` : undefined}
-        placeholder={f.kind === 'lot' ? (options.length ? 'Pick the lot from MMS' : 'Type the lot number from the label') : options.length ? 'Pick the CoA from QLIMS' : undefined} onChange={(e) => set(e.target.value)} onBlur={blurSave} onKeyDown={enter} />
+        placeholder={f.kind === 'lot' ? (loading ? 'Loading lots from MMS…' : options.length ? 'Pick the lot from MMS' : 'Type the lot number from the label') : options.length ? 'Pick the CoA from QLIMS' : undefined} onChange={(e) => set(e.target.value)} onBlur={blurSave} onKeyDown={enter} />
       {options.length > 0 && <datalist id={`${id}-list`}>{options.map((o) => <option key={o} value={o} />)}</datalist>}
     </>;
   }

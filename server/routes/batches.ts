@@ -570,17 +570,27 @@ async function stockProblem(app: FastifyInstance, tx: Tx, l: LoadedBatch, v: Ste
     + `${want} ${unit} cannot be taken from it. ${available.gt(0) ? `Take at most ${available} ${unit}, or another lot.` : 'Take another lot.'}`;
 }
 
-/** Loop round 3: what the other TrueBatch products use of each lot now, in the lot's unit, by lot number in lower case. */
-async function othersUse(app: FastifyInstance, lotNumbers: readonly string[], units: readonly { lotNumber: string; unit?: string | null }[]): Promise<Map<string, Dec>> {
+/**
+ * Loop round 3: what the other TrueBatch products use of each lot now, in the lot's unit, by lot number in lower case.
+ * `waitMs` (the pick list, screen round 2 Dec 2026, D4): a product slower than that is left out, as a product whose link
+ * is down; MMS's stock after use stands for it. An issue waits for every product.
+ */
+async function othersUse(app: FastifyInstance, lotNumbers: readonly string[], units: readonly { lotNumber: string; unit?: string | null }[], waitMs?: number): Promise<Map<string, Dec>> {
   const out = new Map<string, Dec>();
-  for (const lot of lotNumbers) {
-    const unit = units.find((x) => x.lotNumber.toLowerCase() === lot.toLowerCase())?.unit;
-    if (!unit) continue;
-    const { uses } = await app.links.siblings.usesOf(lot);
-    out.set(lot.toLowerCase(), uses.reduce((a, u) => a.plus(inLotUnit({ value: u.quantity, unit: u.unit }, unit) ?? 0), new Dec(0)));
+  const unitOf = (lot: string) => units.find((x) => x.lotNumber.toLowerCase() === lot.toLowerCase())?.unit;
+  const wanted = lotNumbers.filter((lot) => unitOf(lot));
+  if (!wanted.length) return out;
+  const { uses } = await app.links.siblings.usesOf(wanted, waitMs);
+  for (const lot of wanted) {
+    const unit = unitOf(lot)!;
+    out.set(lot.toLowerCase(), uses.filter((u) => u.lotNumber.toLowerCase() === lot.toLowerCase())
+      .reduce((a, u) => a.plus(inLotUnit({ value: u.quantity, unit: u.unit }, unit) ?? 0), new Dec(0)));
   }
   return out;
 }
+
+/** D4: how long the lot pick list waits for the other TrueBatch products' use of the lots. */
+export const PICK_LIST_WAIT_MS = 700;
 
 /** The quantity a weighing step weighs: its target as worked out, else its formula line's batch quantity before any adjustment. */
 function stepNeed(doc: MasterDoc, v: StepView): { value: string; unit: string } | undefined {
@@ -880,7 +890,7 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
     const charged = b && v && findBlock(b.doc.stages[v.key.stage]!.steps[v.key.step]!.block)?.gmp === 'charge-in'
       ? chargeLots(b.doc, openSteps(b.doc, b.events, b.now).steps, v.key, isWeighing) : null;
     const offered = charged ? r.value.filter((x) => charged.lots.some((y) => y.toLowerCase() === x.lotNumber.toLowerCase())) : r.value;
-    const left = await lotsLeft(sql, offered, b && v ? { batch: b, step: v.id } : undefined, await othersUse(app, offered.map((x) => x.lotNumber), offered));
+    const left = await lotsLeft(sql, offered, b && v ? { batch: b, step: v.id } : undefined, await othersUse(app, offered.map((x) => x.lotNumber), offered, PICK_LIST_WAIT_MS));
     const lots = offered.map(({ stock, unit, stockAfterUse, ...lot }) => {
       const l = left.get(lot.lotNumber.toLowerCase());
       const n = need && unit ? inLotUnit(need, unit) : null;

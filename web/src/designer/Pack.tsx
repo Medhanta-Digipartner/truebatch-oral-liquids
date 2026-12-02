@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import type { MasterData, Product } from '../api-designer.js';
 import { CLOSURES, DESTINATIONS, DEVICES, PACK_MATERIAL_KINDS, PACK_TYPES, PRODUCT_TYPES, type MasterDoc, type Pack, type PackMaterial } from '../../../shared/master/schema.js';
-import { newKey, ownProducts, productNote } from './model.js';
+import { newKey, ownProducts, packingMaterials, productNote } from './model.js';
 import { withMaterialSteps, withMaterialUnit } from './skeletons.js';
 import { unitName } from '../../../shared/engine/stock.js';
 import { Decimal, Order, Picker } from './ui.js';
@@ -62,6 +62,7 @@ export function PackFields({ header, pack, products, onChange }: { header: Heade
 export function PackMaterials({ doc, md, onChange }: { doc: MasterDoc; md: MasterData; onChange: (d: MasterDoc) => void }) {
   const pack = doc.pack!;
   const [adding, setAdding] = useState(false);
+  const [allMaterials, setAll] = useState(false);
   const put = (materials: PackMaterial[]) => onChange({ ...doc, pack: { ...pack, materials } });
   const set = (i: number, x: Partial<PackMaterial>) => put(pack.materials.map((m, j) => (j === i ? { ...m, ...x } : m)));
   const steps = (d: MasterDoc) => d.stages.reduce((n, st) => n + st.steps.length, 0);
@@ -88,7 +89,9 @@ export function PackMaterials({ doc, md, onChange }: { doc: MasterDoc; md: Maste
       </table>
       {!pack.materials.length && <p className="muted small">No packing materials yet.</p>}
       {/* A new material's key is made from its code, short and stable (17 Nov 2026 run, F34); keys already in a master stay. */}
-      {adding ? <Picker label="Packing material" items={md.materials.map((m) => ({ id: m.itemId, code: m.code, name: m.name, note: m.category ?? undefined, off: m.active ? undefined : 'inactive' }))}
+      {/* Screen round 2 Dec 2026 (D3): master data's packaging items; "every material" for one it has not marked yet. */}
+      {adding && <label className="check small"><input type="checkbox" checked={allMaterials} onChange={(e) => setAll(e.target.checked)} /> Show every material (also those master data does not mark as packaging)</label>}
+      {adding ? <Picker label="Packing material" items={packingMaterials(md.materials, allMaterials).map((m) => ({ id: m.itemId, code: m.code, name: m.name, note: m.category ?? undefined, off: m.active ? undefined : 'inactive' }))}
         onPick={(i) => { put([...pack.materials, { key: newKey(i.code, pack.materials.map((m) => m.key)), materialItemId: i.id, code: i.code, name: i.name, kind: 'other', printed: false, coded: false, perPack: '1', unit: 'units' }]); setAdding(false); }} />
         : <button type="button" onClick={() => setAdding(true)}>+ Add a packing material</button>}
     </div>

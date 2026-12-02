@@ -454,6 +454,9 @@ describe('production approval, QC approval and QA release', () => {
     expect((await batchSign('sam', 'production-approve')).json()).toMatchObject({ problems: ['Stage 0 › Stage yield is waiting for its check', 'Stage Stage 0 is not closed'] });
     expect((await sign('ravi', id, '0.1.1.1', 'check')).statusCode).toBe(200);
     expect((await full()).batch).toMatchObject({ status: 'manufacturing complete', open: [] });
+    // Screen round 2 Dec 2026 (D3b): batch_fact_v1 gives the status in TrueBatch's words too (QLIMS shows it).
+    expect(await t.owner.unsafe(`select status, status_text from ${t.schema}_report.batch_fact_v1 where batch_number = (select batch_no from batches where id = $1)`, [id]))
+      .toEqual([{ status: 'IN_PRODUCTION', status_text: 'manufacturing complete' }]);
   });
 
   it('TL-07 production approval is an e-signature on the record as shown; the record is then closed to changes', async () => {
@@ -463,6 +466,8 @@ describe('production approval, QC approval and QA release', () => {
     const { eventId } = ok.json() as { eventId: number };
     expect(await t.owner`select 1 from signatures where object_type = 'batch_event' and object_id = ${eventId} and meaning = 'production_approved'`).toHaveLength(1);
     expect((await full()).batch.status).toBe('production approved');
+    expect((await t.owner.unsafe(`select status_text from ${t.schema}_report.batch_fact_v1 where batch_number = (select batch_no from batches where id = $1)`, [id]))[0])
+      .toEqual({ status_text: 'production approved' });
     expect((await act('asha', id, '0.1.0.1', 'correct', { values: { reading: '6.1' }, reason: 'x' })).json()).toMatchObject({ error: 'batch_closed' });
     const n = await act('asha', id, '0.1.0.1', 'note', { text: 'pH meter found out of calibration', reference: 'DEV-26-010' });
     expect(n.statusCode).toBe(200);

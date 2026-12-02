@@ -8,7 +8,7 @@ import type { Stored, Value } from '../../../shared/engine/index.js';
 import type { Kind } from '../../../shared/templates/index.js';
 import { HEADER_VALUES, materialLines, type Limit, type MasterDoc, type SettingValue, type Step } from '../../../shared/master/schema.js';
 import { usedFields, verdictless, workedExample } from './example.js';
-import { earlierRefs, HEADER_LABEL, kindOfUnit, neededKind, unitLabel, unitsOf, limitChange } from './model.js';
+import { earlierRefs, HEADER_LABEL, kindOfUnit, neededKind, unitLabel, unitOptions, unitsOf, limitChange } from './model.js';
 import { lower, sentence, slotsOf, type Part } from './sentences.js';
 import { Decimal } from './ui.js';
 import { api } from '../api.js';
@@ -108,8 +108,9 @@ export function StepSettings({ doc, si, ti, onChange }: { doc: MasterDoc; si: nu
             <label>After (minutes from the first round)<input type="number" min={1} value={step.everyMinutesLater?.afterMinutes ?? ''} onChange={(e) => opt('everyMinutesLater', e.target.value ? { afterMinutes: Number(e.target.value), everyMinutes: step.everyMinutesLater?.everyMinutes ?? step.everyMinutes! } : undefined)} /></label>
             {step.everyMinutesLater && <label>then a round every (minutes)<input type="number" min={1} value={step.everyMinutesLater.everyMinutes} onChange={(e) => opt('everyMinutesLater', { ...step.everyMinutesLater!, everyMinutes: Number(e.target.value) || 1 })} /></label>}
           </>}
-          <label>Only when the batch mass is at most (kg)<Decimal label="Only when the batch mass is at most (kg)" placeholder="always" value={step.onlyIf?.limit.high}
-            onChange={(v) => opt('onlyIf', v ? { header: 'batchMass', limit: { high: v, unit: 'kg' } } : undefined)} /></label>
+{/* Screen round 2 Dec 2026 (D3): a packing master has no batch mass. */}
+          {(!doc.pack || step.onlyIf) && <label>Only when the batch mass is at most (kg)<Decimal label="Only when the batch mass is at most (kg)" placeholder="always" value={step.onlyIf?.limit.high}
+            onChange={(v) => opt('onlyIf', v ? { header: 'batchMass', limit: { high: v, unit: 'kg' } } : undefined)} /></label>}
           <label>Order-critical: must come after<select value={step.orderAfter ?? ''} onChange={(e) => opt('orderAfter', e.target.value || undefined)}>
             <option value="">(not order-critical)</option>{doc.stages[si]!.steps.map((t, j) => t.key !== step.key && <option key={t.key} value={t.key}>{j + 1}. {stepTitle(doc, t)}</option>)}</select></label>
           {/^(coat|spray-coat)$/.test(block.id) && <>
@@ -182,7 +183,7 @@ function Slot({ doc, si, ti, block, settings, name, onChange }: {
     // A text setting that is a field's unit is picked from the unit list.
     if (block.fields.some((f) => f.unit === `$${name}`)) {
       return <select className={cls} aria-label={s.label} value={typeof v === 'string' ? v : '?'} onChange={(e) => onChange(e.target.value === '?' ? undefined : e.target.value)}>
-        <option value="?">(choose a unit)</option>{(s.options ?? unitsOf().map((u) => u.symbol)).map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</select>;
+        <option value="?">(choose a unit)</option>{(s.options ?? unitOptions(doc, block, typeof v === 'string' ? v : undefined)).map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}</select>;
     }
     return <input className={cls} aria-label={s.label} value={typeof v === 'string' ? v : ''} onChange={(e) => onChange(e.target.value || undefined)} />;
   }
