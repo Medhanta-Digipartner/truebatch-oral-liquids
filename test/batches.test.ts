@@ -354,6 +354,9 @@ describe('a value recorded out of limits changes only with a reason, and the fir
     const no = await act('asha', id, '0.1.0.1', 'record', { values: { gross: '1.350' } });
     expect(no.statusCode).toBe(409);
     expect(no.json()).toMatchObject({ error: 'reason_needed', problems: [expect.stringMatching(/OUT OF LIMITS.*Changing Gross weight needs a reason/)] });
+    // Screen round S3 (Injectables): the reason dialog also shows the result with the new value, back within limits (not only the old one).
+    expect((no.json() as { problems: string[] }).problems[0]).toMatch(/^Recorded: .*OUT OF LIMITS.*\. With the new value, back within limits: .*: within limits\. Changing Gross weight/);
+    expect((no.json() as { problems: string[] }).problems[0]!.split('With the new value')[1]).not.toMatch(/OUT OF LIMITS/);
     expect((await act('asha', id, '0.1.0.1', 'record', { values: { gross: '1.350' }, reason: 'Gross read from the wrong balance display' })).statusCode).toBe(200);
     expect((await stepOf(id, '0.1.0.1')).results.netCheck?.check?.pass).toBe(true);
     // Within limits now: a change before signing needs no reason (its value stays in the history all the same).

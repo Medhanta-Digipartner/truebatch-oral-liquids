@@ -1086,10 +1086,11 @@ export function batchRoutes(app: FastifyInstance, sql: Sql) {
             if (no) throw new StepError(409, 'not_in_stock', [no]);
             // Fix 30 Nov 2026: a value recorded over another while the step is out of limits needs a reason; the first value
             // stays in the record (a corrected out-of-limit reading). Otherwise a record carries no reason.
-            const change = action === 'record' ? outOfLimitsChange(l.doc, v, typed.values) : { fields: [], out: [] };
+            const change = action === 'record' ? outOfLimitsChange(l.doc, v, typed.values, payload.results as Record<string, Stored>) : { fields: [], out: [], now: [], within: false };
             if (change.fields.length && !b.reason) {
               const block = findBlock(l.doc.stages[key.stage]!.steps[key.step]!.block);
-              throw new StepError(409, 'reason_needed', [`${change.out.join('; ')}. Changing ${change.fields.map((f) => fieldLabel(block?.fields ?? [], f)).join(', ')} needs a reason: the first value stays in the record and QA sees the change.`]);
+              const now = change.now.length ? ` With the new value${change.within ? ', back within limits' : ''}: ${change.now.join('; ')}.` : '';
+              throw new StepError(409, 'reason_needed', [`Recorded: ${change.out.join('; ')}.${now} Changing ${change.fields.map((f) => fieldLabel(block?.fields ?? [], f)).join(', ')} needs a reason: the first value stays in the record and QA sees the change.`]);
             }
             if (change.fields.length) payload.outOfLimits = change.out;
             else if (action === 'record') delete b.reason;

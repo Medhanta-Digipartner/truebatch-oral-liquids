@@ -168,12 +168,17 @@ export const outOfLimits = (v: Pick<StepView, 'results' | 'notYet'>) => Object.e
  * in QA's review and in the PDF as a corrected out-of-limit reading. A value recorded for the first time, or the same
  * value again, is no change.
  */
-export function outOfLimitsChange(doc: MasterDoc, v: Pick<StepView, 'key' | 'values' | 'results' | 'notYet'>, values: Record<string, unknown>): { fields: string[]; out: string[] } {
+export function outOfLimitsChange(doc: MasterDoc, v: Pick<StepView, 'key' | 'values' | 'results' | 'notYet'>, values: Record<string, unknown>,
+  after?: StepView['results']): { fields: string[]; out: string[]; now: string[]; within: boolean } {
   const out = outOfLimits(v as StepView);
   const fields = out.length ? Object.keys(values).filter((k) => v.values[k] !== undefined && !sameValue(v.values[k], values[k])) : [];
-  if (!fields.length) return { fields: [], out: [] };
+  if (!fields.length) return { fields: [], out: [], now: [], within: false };
   const calcs = findBlock(doc.stages[v.key.stage]!.steps[v.key.step]!.block)?.calcs ?? [];
-  return { fields, out: out.map(([n, r]) => `${calcs.find((c) => c.name === n)?.label ?? n}: ${r.ok ? r.shown : ''}`) };
+  const text = (n: string, r: StepView['results'][string] | undefined) => `${calcs.find((c) => c.name === n)?.label ?? n}: ${r?.ok ? r.shown : 'not worked out'}`;
+  // Screen round S3 (Injectables TI260045): the reason dialog showed only the old result while the new value brings the
+  // step back within limits; the same results worked out with the new values are said too.
+  const now = after ? out.map(([n]) => text(n, after[n])) : [];
+  return { fields, out: out.map(([n, r]) => text(n, r)), now, within: !!after && out.every(([n]) => after[n] !== undefined && !failed(after[n]!)) };
 }
 /** A "not yet" worked line in plain words: the stop check is not reached yet and the rounds go on (a terminated batch: they do not). */
 export const notYetText = (shown: string, terminated = false) => shown.replace(/:\s*OUT OF LIMITS(?: \([^)]*\))?/g, terminated ? ': not reached (terminated)' : ': not reached yet')
