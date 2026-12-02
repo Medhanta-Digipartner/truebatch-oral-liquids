@@ -206,3 +206,17 @@ td.small { overflow-wrap: anywhere; min-width: 16em; }
 /* A read-only version (effective, in review, no author right): the designer's fieldset is disabled; show it. */
 .designer-page :is(input, select, textarea):disabled { background: #f4f1ee; color: var(--muted); border-color: var(--line); cursor: not-allowed; opacity: 1; }
 .designer-page select:disabled { appearance: none; }
+
+/* Fix S5 (D4): the formula table fits its card at 1366 px with the Adjustment column in sight, also with a Place
+   column (dry syrup): the material's name wraps, the headers of the number columns wrap, the selects are as wide as
+   their choices; on a narrower screen the table scrolls inside the card with the material column kept in sight. */
+.formula-table td:first-child { min-width: 9em; max-width: 14em; overflow-wrap: anywhere; }
+.formula-table td:first-child input { width: 100%; max-width: 100%; box-sizing: border-box; }
+.formula-table th { white-space: normal; vertical-align: bottom; line-height: 1.25; }
+.formula-table input.dec { width: 5em !important; }
+.formula-table select[aria-label^='Role'] { max-width: 10.5em; }
+.formula-table select[aria-label^='Place'] { max-width: 9.5em; }
+.formula-table td .link { overflow-wrap: anywhere; max-width: 9em; }
+.formula-table :is(td, th):first-child { position: sticky; left: 0; z-index: 1; background: var(--card); }
+.formula-table th:first-child { background: #fbf7f4; z-index: 2; }
+.formula-table tr.sel td:first-child { background: var(--brand-soft); }

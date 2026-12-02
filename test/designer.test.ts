@@ -217,7 +217,7 @@ describe('master designer', () => {
     d.stages[0]!.produces = { name: 'syrup', holdHours: 24 };
     d.stages[1]!.uses = [d.stages[0]!.key];
     const gone = d.stages[0]!.key;
-    const stages = withoutStage(d.stages, 0);
+    const { stages } = withoutStage(d, 0);
     expect(stages).toHaveLength(d.stages.length - 1);
     expect(stages.some((s) => s.uses.includes(gone))).toBe(false);
     expect(masterChecks({ ...d, stages }).map((p) => p.message).join('\n')).not.toMatch(/is not an earlier stage/);

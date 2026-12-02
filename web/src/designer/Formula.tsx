@@ -8,7 +8,7 @@ import { lineQuantity } from '../../../shared/engine/index.js';
 import { Dec, t2Total } from '../../../shared/templates/index.js';
 import type { FormulaLine, MasterDoc } from '../../../shared/master/schema.js';
 import { AnswerBox, type OnAnswer } from './CheckPanel.js';
-import { grouped, move, newKey, qtyText } from './model.js';
+import { grouped, move, newKey, qtyText, withoutLine } from './model.js';
 import { Decimal, Order, Picker } from './ui.js';
 
 type Adjust = NonNullable<FormulaLine['adjust']>;
@@ -55,7 +55,7 @@ export function FormulaTable({ doc, onChange, md, masters, selected, onSelect, p
                       {PLACES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></td>}
                     <td className="nowrap num">{valid(l.mg ?? '') && valid(doc.header.batchSize) ? qtyText(lineQuantity(doc, [], HERE, l, false, {})) : l.mg ? '—' : 'q.s.'}</td>
                     <td><button type="button" className="link dark" onClick={(e) => { e.stopPropagation(); onSelect(i); }}>{adjustSummary(l.adjust)}</button></td>
-                    <td><Order index={i} count={lines.length} what={l.name} onMove={(by) => set(move(lines, i, by))} onRemove={() => { set(lines.filter((_, j) => j !== i)); onSelect(undefined); }} /></td>
+                    <td><Order index={i} count={lines.length} what={l.name} onMove={(by) => set(move(lines, i, by))} onRemove={() => { onChange(withoutLine(doc, i)); onSelect(undefined); }} /></td>
                   </tr>
                 );
               })}
@@ -111,6 +111,7 @@ function AdjustPanel({ doc, line, onChange, problems, onAnswer }: { doc: MasterD
   const mode = a.potency ? 'potency' : a.content ? 'content' : 'none';
   const field = (k: 'labelClaim' | 'batchQuantity', v: string) => { const next: FormulaLine = { ...line, [k]: v.trim() }; if (!v.trim()) delete next[k]; onChange(next); };
   const others = doc.formula.filter((l) => l.key !== line.key && l.adjust && !l.adjust.compensates?.length);
+  const stale = (a.compensates ?? []).filter((k) => !others.some((o) => o.key === k));
   const form = (which: 'from' | 'to', label: string) => {
     const f = a.salt?.[which] ?? { name: '', mw: '' };
     const setF = (x: Partial<typeof f>) => put({ ...a, salt: { from: a.salt?.from ?? { name: '', mw: '' }, to: a.salt?.to ?? { name: '', mw: '' }, [which]: { ...f, ...x } } });
@@ -182,14 +183,21 @@ function AdjustPanel({ doc, line, onChange, problems, onAnswer }: { doc: MasterD
           {a.overage && <label>Highest overage allowed (%)<Decimal label="Highest overage allowed" value={a.overage.maxPercent} onChange={(v) => put({ ...a, overage: { ...a.overage!, maxPercent: v || undefined } })} /></label>}
         </div>
       </fieldset>
-      {line.role !== 'api' && (
+      {(line.role !== 'api' || stale.length > 0) && (
         <fieldset className="checklist">
           <legend>Compensating filler</legend>
           {others.length ? others.map((o) => (
             <label key={o.key} className="check"><input type="checkbox" checked={a.compensates?.includes(o.key) ?? false}
               onChange={(e) => put({ ...a, compensates: e.target.checked ? [...(a.compensates ?? []), o.key] : a.compensates?.filter((k) => k !== o.key) })} />
               {line.name} makes up for the adjusted quantity of {o.name}</label>
-          )) : <p className="muted small">No adjusted material to compensate.</p>}
+          )) : !stale.length && <p className="muted small">No adjusted material to compensate.</p>}
+          {/* Fix S5: a ticked line that is no longer an adjusted line of the formula (removed, or no longer adjusted) is listed
+              ticked, so the author can untick it (the master check refuses it). */}
+          {stale.map((k) => {
+            const o = doc.formula.find((x) => x.key === k);
+            return <label key={`stale-${k}`} className="check"><input type="checkbox" checked onChange={() => put({ ...a, compensates: a.compensates?.filter((x) => x !== k) })} />
+              {line.name} makes up for the adjusted quantity of {o?.name ?? k} <span className="error small">({o ? (o.key === line.key ? 'this line itself' : 'not adjusted') : 'removed line'}: untick it)</span></label>;
+          })}
         </fieldset>
       )}
       <fieldset className="checklist">

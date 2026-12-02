@@ -41,7 +41,8 @@ export function stepTitle(doc: MasterDoc, st: Step): string {
   const line = Object.values(st.settings).find((v): v is { formula: string } => typeof v === 'object' && 'formula' in v);
   const m = line && materialLines(doc).find((l) => l.key === line.formula);
   if (m && block?.title) return block.title.replace('{material}', `${m.name} (${m.code})`);
-  const what = line ? m?.name : typeof st.settings.what === 'string' ? st.settings.what : undefined;
+  // Fix S5 (D5): a material no longer in the master reads as its key and "(removed)" (the master check names it).
+  const what = line ? m?.name ?? `${line.formula} (removed)` : typeof st.settings.what === 'string' ? st.settings.what : undefined;
   // A pack without a leaflet has its cartons checked, not a leaflet (owner, 17 Nov 2026).
   if (block?.id === 'carton-check' && doc.pack && !doc.pack.materials.some((x) => x.kind === 'leaflet')) return 'Carton check';
   // Loop round 2 (30 Nov 2026): the closures are checked against the packing master's closure, named with the step.

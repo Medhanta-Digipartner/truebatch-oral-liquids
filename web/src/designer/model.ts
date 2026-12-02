@@ -162,14 +162,9 @@ export function copiedHeader<H extends object>(header: H, source: H, keys: reado
 export const copiedKeys = (header: MasterDoc['header'], source: MasterDoc['header']) => [...new Set([...Object.keys(header), ...Object.keys(source)])]
   .filter((k) => !['productItemId', 'productCode', 'productName'].includes(k)) as (keyof MasterDoc['header'])[];
 
-/**
- * Screen round 2 Dec 2026 (B2): removing a stage also removes it from every other stage's "uses the intermediate of"
- * (a stale entry blocked the master check and no screen could clear it).
- */
-export function withoutStage(stages: readonly Stage[], i: number): Stage[] {
-  const gone = stages[i]?.key;
-  return stages.filter((_, j) => j !== i).map((s) => (gone !== undefined && s.uses.includes(gone) ? { ...s, uses: s.uses.filter((k) => k !== gone) } : s));
-}
+// Removing a line, packing material, stage or step with the references to it, and the words for a key (fix S5, 2 Dec
+// 2026; the stage's "uses" since screen round 2 Dec, B2): one place, shared/master/refs.ts.
+export { lineWords, refWords, removedWords, stageWords, stepWords, withoutLine, withoutPackMaterial, withoutStage, withoutStep } from '../../../shared/master/refs.js';
 
 /** Where a master-check path points: the tab and the item to select. */
 export interface Place { tab: 'header' | 'formula' | 'process'; line?: number; stage?: number; step?: number }
