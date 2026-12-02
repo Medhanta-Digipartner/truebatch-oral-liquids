@@ -148,15 +148,26 @@ export function scaleDoc(doc: MasterDoc, batchSize: string): MasterDoc {
 
 /**
  * Screen round 2 Dec 2026 (B1): a copy takes these header values from the master PICKED to copy, again on every pick;
- * a value the picked master leaves empty stays empty (nothing is left over from the master picked before).
+ * a value the picked master leaves empty stays empty (nothing is left over from the master picked before). Fix S6: but
+ * a value the author typed in the dialog stays (`typed`), whichever master is picked.
  */
-export function copiedHeader<H extends object>(header: H, source: H, keys: readonly (keyof H)[]): H {
+export function copiedHeader<H extends object>(header: H, source: H, keys: readonly (keyof H)[], typed: ReadonlySet<PropertyKey> = new Set()): H {
   const out = { ...header };
   for (const k of keys) {
+    // Fix S6 (lead decision): a value the author typed stays; an empty one, or one not typed, takes the picked master's.
+    if (typed.has(k) && !emptyValue(out[k])) continue;
     if (source[k] === undefined) delete out[k];
     else out[k] = source[k];
   }
   return out;
+}
+const emptyValue = (v: unknown) => v === undefined || v === null || v === '' || v === 0 || (Array.isArray(v) && !v.length);
+/** Fix S6: notes in `typed` the values an edit changed; one emptied is no longer typed (a copy picked after fills it). */
+export function noteTyped<H extends object>(typed: Set<PropertyKey>, before: H, after: H): void {
+  for (const k of [...new Set([...Object.keys(before), ...Object.keys(after)])] as (keyof H)[]) {
+    if (JSON.stringify(before[k]) === JSON.stringify(after[k])) continue;
+    if (emptyValue(after[k])) typed.delete(k); else typed.add(k);
+  }
 }
 /** A liquid copy takes every header value of the picked master but the product (it keeps the one picked here). */
 export const copiedKeys = (header: MasterDoc['header'], source: MasterDoc['header']) => [...new Set([...Object.keys(header), ...Object.keys(source)])]

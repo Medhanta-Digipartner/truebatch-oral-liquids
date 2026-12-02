@@ -1,11 +1,11 @@
 // Screen 2: the header (product from master data, the liquid batch, the label claim) and the new-master dialog with
 // what the master starts from: empty, a process skeleton, or a copy of another master (scaled to the batch size).
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ApiError } from '../api.js';
 import { createMaster, getVersion, STATE_LABEL, type MasterData, type MasterRow } from '../api-designer.js';
 import { CLAIM_PER, masterSchema, PRODUCT_TYPES, type MasterDoc } from '../../../shared/master/schema.js';
 import { headerValue } from '../../../shared/engine/values.js';
-import { copiedHeader, copiedKeys, dispensingRoomChoices, grouped, ownProducts, productNote, scaleDoc } from './model.js';
+import { copiedHeader, noteTyped, copiedKeys, dispensingRoomChoices, grouped, ownProducts, productNote, scaleDoc } from './model.js';
 import { packingStages, SKELETON_LIST, skeletonStages } from './skeletons.js';
 import { NEW_PACK, PackFields } from './Pack.js';
 import { product } from '../product.js';
@@ -92,6 +92,10 @@ export function NewMaster({ md, masters, copyOf, onCreated, onCancel }: {
   const [start, setStart] = useState<Start>(copyOf ? { kind: 'copy', versionId: copyOf.id } : { kind: 'skeleton', id: skeletons[0]!.id });
   // A packing master: the pack (TL-P1), copied with the master it is copied from.
   const [pack, setPack] = useState(product.packing ? NEW_PACK : undefined);
+  // Fix S6 (lead decision): what the author typed in the dialog; a copy picked after keeps it (copiedHeader).
+  const typed = useRef(new Set<PropertyKey>());
+  const edit = (h: Header) => { noteTyped(typed.current, header, h); setHeader(h); };
+  const typedPack = useRef(new Set<PropertyKey>());
   const [source, setSource] = useState<MasterDoc | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -103,8 +107,8 @@ export function NewMaster({ md, masters, copyOf, onCreated, onCancel }: {
     void getVersion(start.versionId).then((v) => {
       if (!current) return;
       setSource(v.doc);
-      if (v.doc.pack) setPack(v.doc.pack);
-      setHeader((h) => copiedHeader(h, v.doc.header, copiedKeys(h, v.doc.header)));
+      if (v.doc.pack) { const src = v.doc.pack; setPack((p) => (p ? copiedHeader(p, src, [...new Set([...Object.keys(p), ...Object.keys(src)])] as (keyof typeof src)[], typedPack.current) : src)); }
+      setHeader((h) => copiedHeader(h, v.doc.header, copiedKeys(h, v.doc.header), typed.current));
     });
     return () => { current = false; };
   }, [start.kind === 'copy' ? start.versionId : 0]);
@@ -136,8 +140,8 @@ export function NewMaster({ md, masters, copyOf, onCreated, onCancel }: {
     <div className="overlay" role="dialog" aria-modal="true" aria-label={copyOf ? 'Copy a master' : 'New master'}>
       <form className="card dialog wide" onSubmit={submit}>
         <h2>{copyOf ? `Copy ${copyOf.header.productCode} version ${copyOf.versionNo}` : 'New master'}</h2>
-        {pack ? <PackFields header={header} pack={pack} products={md.products} onChange={(h, p) => { setHeader(h); setPack(p); }} />
-          : <HeaderFields header={header} onChange={setHeader} md={md} />}
+        {pack ? <PackFields header={header} pack={pack} products={md.products} onChange={(h, p) => { edit(h); if (pack) noteTyped(typedPack.current, pack, p); setPack(p); }} />
+          : <HeaderFields header={header} onChange={edit} md={md} />}
         <fieldset className="checklist">
           <legend>Start from</legend>
           {skeletons.map((s) => (
