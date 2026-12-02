@@ -107,8 +107,10 @@ const QUANTITY = /^(\d+(?:\.(\d+))?)\s*(\S.*)$/;
 export function scaleDoc(doc: MasterDoc, batchSize: string): MasterDoc {
   if (doc.header.batchSize === batchSize || !/^[1-9]\d*$/.test(batchSize)) return { ...doc, header: { ...doc.header, batchSize } };
   const factor = new Dec(batchSize).div(doc.header.batchSize);
-  const scale = (v: SettingValue, kind: string | undefined): SettingValue => {
-    const m = typeof v === 'string' && kind === 'quantity' ? QUANTITY.exec(v.trim()) : null;
+  // A setting that is not a batch quantity (notBatch: a weight per unit, a tolerance) is not scaled
+  // (port of the API edition's screen round S1-1, where a fill per drum was scaled with the batch).
+  const scale = (v: SettingValue, s: Block['settings'][number] | undefined): SettingValue => {
+    const m = typeof v === 'string' && s?.kind === 'quantity' && !s.notBatch ? QUANTITY.exec(v.trim()) : null;
     const k = m ? kindOfUnit(m[3]) : undefined;
     if (!m || (k !== 'mass' && k !== 'count')) return v;
     return `${new Dec(m[1]!).times(factor).toFixed(m[2]?.length ?? 0, Dec.ROUND_HALF_UP)} ${m[3]}`;
@@ -118,7 +120,7 @@ export function scaleDoc(doc: MasterDoc, batchSize: string): MasterDoc {
     header: { ...doc.header, batchSize },
     stages: doc.stages.map((s) => ({ ...s, steps: s.steps.map((t) => {
       const b = findBlock(t.block);
-      return { ...t, settings: Object.fromEntries(Object.entries(t.settings).map(([n, v]) => [n, scale(v, b?.settings.find((x) => x.name === n)?.kind)])) };
+      return { ...t, settings: Object.fromEntries(Object.entries(t.settings).map(([n, v]) => [n, scale(v, b?.settings.find((x) => x.name === n))])) };
     }) })),
   };
 }

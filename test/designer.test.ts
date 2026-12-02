@@ -122,6 +122,15 @@ describe('master designer', () => {
     expect(d.formula[0]!.mg).toBe('100.0');
   });
 
+  it('copy to a new batch size keeps a setting that is not a batch quantity (a weight per unit, a tolerance) as typed (API edition S1-1)', () => {
+    const d = tablet();
+    const kept = BLOCKS.flatMap((b) => b.settings.filter((s) => s.kind === 'quantity' && (s.notBatch)).map((s) => ({ b, s })));
+    expect(kept.length).toBeGreaterThan(0);
+    d.stages[1]!.steps.push(...kept.map(({ b, s }, i) => ({ ...d.stages[1]!.steps[0]!, key: `kept-${i}`, block: { id: b.id, version: b.version }, settings: { [s.name]: '12.5 mg' } })));
+    const after = scaleDoc(d, String(Number(d.header.batchSize) * 2)).stages[1]!.steps.filter((t) => t.key.startsWith('kept-'));
+    expect(after.map((t) => Object.values(t.settings)[0])).toEqual(kept.map(() => '12.5 mg'));
+  });
+
   it('the changes view shows what changed, was added or removed since the previous version', () => {
     const prev = tablet();
     const next = tablet();
