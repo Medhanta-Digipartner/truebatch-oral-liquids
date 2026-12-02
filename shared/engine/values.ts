@@ -4,10 +4,11 @@
  */
 import { centreDecimalsOf, Dec, decimalsOf, findUnit, roundedText, type Outcome, type Q, type ResultValue } from '../templates/index.js';
 import { findBlock, type Block, type BlockField } from '../blocks/index.js';
-import type { FormulaLine, HEADER_VALUES, Limit, MasterDoc, Pack, SettingValue, Step } from '../master/schema.js';
+import { goneWords, type FormulaLine, type HEADER_VALUES, type Limit, type MasterDoc, type Pack, type SettingValue, type Step } from '../master/schema.js';
 import { callTemplate } from './templates.js';
 import { keyId, type StepEvent, type StepKey } from './state.js';
 import type { Source } from './links.js';
+import { stepPlace } from './batch.js';
 
 /** A recorded value: a number with its unit, a list of them, a text (yes/no, choice, lot, time) or a picked item (with its type, room and the room's area). */
 export type Value = { value: string; unit: string } | { value: string; unit: string }[] | string
@@ -329,15 +330,40 @@ export function lineQuantity(doc: MasterDoc, events: readonly StepEvent[], here:
     next(callTemplate('T18', { ...dec, ...a.content, target: exact(q.value, q.unit), content: certificate('content'), unit: 'kg' }));
   }
   if (a?.overage && q.ok) next(callTemplate('T16', { ...dec, quantity: exact(q.value, q.unit), overagePercent: a.overage.percent, maxOveragePercent: a.overage.maxPercent, unit: 'kg' }));
+  let plainNote = '';
   if (a?.compensates?.length && q.ok) {
-    const others = a.compensates.map((k) => ({ k, l: doc.formula.find((f) => f.key === k), r: recordedAdjusted(doc, events, here, k, uses) }));
+    // Screen round part 3 (2 Dec 2026, Tablets TB260030 BUG S3): a compensated line that no step takes the adjusted
+    // quantity of (weighed at its plain formula quantity) goes into the batch at its standard quantity: its excess is 0
+    // (T10 makes up for adjusted − standard), so the filler never waits for it; the reason is shown.
+    const all = a.compensates.map((k) => ({ k, l: doc.formula.find((f) => f.key === k), at: adjustedSteps(doc, k) }));
+    const plain = all.filter((o) => !o.at.length);
+    if (plain.length) {
+      const names = plain.map((o) => o.l?.name ?? goneWords(doc, 'line', o.k)).join(' and ');
+      plainNote = `${names} ${plain.length > 1 ? 'are' : 'is'} weighed at the formula quantity, not adjusted for the lot (no step takes the adjusted quantity): ${line.name} makes up for nothing of ${plain.length > 1 ? 'them' : 'it'}`;
+    }
+    const others = all.filter((o) => o.at.length).map((o) => ({ ...o, r: recordedAdjusted(doc, events, here, o.k, uses) }));
     const missing = others.find((o) => !o.r?.ok);
-    if (missing) return { ok: false, message: `Weigh ${missing.l?.name ?? missing.k} first: ${line.name} compensates its adjusted quantity` };
-    next(callTemplate('T10', { ...dec, fillers: [{ name: line.name, standard: exact(q.value, q.unit) }], unit: 'kg',
-      adjusted: others.map((o) => ({ name: o.l?.name ?? o.k, standard: perBatchQ(doc, o.l), adjusted: asQ(o.r!) })) }));
+    if (missing) {
+      const where = missing.at.map((x) => stepPlace(doc, { stage: x.stage, sub: x.stage === here.stage ? here.sub : 1, step: x.step, round: 1 })).join(' or ');
+      const name = missing.l?.name ?? missing.k;
+      return { ok: false, message: missing.r
+        ? `${line.name} compensates the adjusted quantity of ${name}, which is not worked out yet in ${where}: ${(missing.r as { message: string }).message}`
+        : `Weigh ${name} first (${where}): ${line.name} compensates its adjusted quantity` };
+    }
+    if (others.length) {
+      next(callTemplate('T10', { ...dec, fillers: [{ name: line.name, standard: exact(q.value, q.unit) }], unit: 'kg',
+        adjusted: others.map((o) => ({ name: o.l?.name ?? o.k, standard: perBatchQ(doc, o.l), adjusted: asQ(o.r!) })) }));
+    }
   }
   const r = store(q);
-  return r.ok && shown.length ? { ...r, shown: [...shown, r.shown].join('; then ') } : r;
+  const out = r.ok && shown.length ? { ...r, shown: [...shown, r.shown].join('; then ') } : r;
+  return out.ok && plainNote ? { ...out, shown: `${out.shown} (${plainNote})` } : out;
+}
+
+/** The steps that take a formula line's adjusted quantity (a setting naming the line, "adjusted for the lot"). */
+export function adjustedSteps(doc: MasterDoc, lineKey: string): { stage: number; step: number }[] {
+  return doc.stages.flatMap((s, si) => s.steps.flatMap((t, ti) => (Object.values(t.settings)
+    .some((v) => typeof v === 'object' && v !== null && 'formula' in v && v.formula === lineKey && v.adjusted) ? [{ stage: si, step: ti }] : [])));
 }
 const perBatchQ = (doc: MasterDoc, l: FormulaLine | undefined) => {
   const r = l ? store(perBatch(l.mg, doc)) : undefined;

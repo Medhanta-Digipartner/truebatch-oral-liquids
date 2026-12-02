@@ -170,6 +170,8 @@ function fullLiquid(): MasterDoc {
   // The herbal line's calculation check, answered with a reason.
   const q = masterChecks(doc).find((p) => p.question?.key === 'herbal/senna')!;
   doc.answers = { 'herbal/senna': { about: q.message, choice: 'extract weight', reason: 'The extract is weighed as supplied.' } };
+  // Screen round part 3 (D8): the name of a removed line, kept.
+  doc.removed = { 'line:old-api': 'Oldol' };
   return masterSchema.parse(doc);
 }
 

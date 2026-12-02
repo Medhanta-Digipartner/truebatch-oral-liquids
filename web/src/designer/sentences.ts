@@ -3,7 +3,7 @@
 import type { Block } from '../../../shared/blocks/index.js';
 import { findBlock } from '../../../shared/blocks/index.js';
 import { refsIn } from '../../../shared/blocks/format.js';
-import { materialLines, type Limit, type MasterDoc, type SettingValue } from '../../../shared/master/schema.js';
+import { goneWords, materialLines, type Limit, type MasterDoc, type SettingValue } from '../../../shared/master/schema.js';
 import { stepTitle } from '../../../shared/engine/batch.js';
 import { lineWords } from '../../../shared/master/refs.js';
 import { findUnit } from '../../../shared/templates/index.js';
@@ -147,7 +147,7 @@ export function settingText(doc: MasterDoc, v: SettingValue | undefined): string
   const b = t && findBlock(t.block);
   const what = b ? [...b.fields, ...b.calcs].find((x) => x.name === name)?.label : undefined;
   // The step by its title as on the floor ("Weigh a material: Paracetamol"), not its block's name.
-  return `the ${lower(what ?? name ?? '')} of step ${t ? stepTitle(doc, t) : `${tk} (removed)`} in ${s?.name ?? `${sk} (removed)`}`;
+  return `the ${lower(what ?? name ?? '')} of step ${t ? stepTitle(doc, t) : goneWords(doc, 'step', `${sk}/${tk}`)} in ${s?.name ?? goneWords(doc, 'stage', sk ?? '')}`;
 }
 
 /**

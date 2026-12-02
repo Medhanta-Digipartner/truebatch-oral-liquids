@@ -305,7 +305,7 @@ describe('calculations come from the templates library', () => {
 
   it('the filler compensates the adjusted API (T10), from the target the API weighing recorded', () => {
     const lactose = { stage: 1, sub: 1, step: 1, round: 1 };
-    expect(evaluate(doc, [], lactose, {}).target).toEqual({ ok: false, message: 'Weigh Examplol first: Lactose monohydrate compensates its adjusted quantity' });
+    expect(evaluate(doc, [], lactose, {}).target).toEqual({ ok: false, message: 'Weigh Examplol first (Granulation › Weigh a material: Examplol): Lactose monohydrate compensates its adjusted quantity' });
     const api = evaluate(doc, [], { stage: 1, sub: 1, step: 0, round: 1 }, certificate);
     const events = [ev('value', '1.1.0.1', { payload: { values: certificate, results: api } })];
     // 12.000 kg − (10.1518 − 10.000) = 11.848 kg

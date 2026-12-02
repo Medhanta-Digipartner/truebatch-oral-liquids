@@ -110,7 +110,7 @@ export function Review({ me, version, doc, blocked, onChanged, onGo, onDeleted }
             await done();
           }}>
           <div className="signbox">
-            <p><b>{doc.header.productCode} {doc.header.productName}</b>, version {version.versionNo}, {doc.header.batchSize} {doc.header.batchUnit}</p>
+            <p><b>{doc.header.productCode} {doc.header.productName}</b>, {signedVersionText(doc, version.versionNo)}</p>
             {doing === 'approve' && <p>Change control number: <b>{cc}</b></p>}
           </div>
         </SignDialog>
@@ -188,3 +188,12 @@ function Comments({ me, doc, data, versionId, onAdded, onGo }: { me: Me; doc: Ma
     </div>
   );
 }
+
+/**
+ * Screen round part 3 (D7, ported from Tablets): what the sign dialogs name, with the batch size grouped as the page
+ * shows it (the designer's header and the review's batch line: "1,000 L", "2,50,000 packs").
+ */
+export const signedVersionText = (doc: MasterDoc, versionNo: number) => {
+  const b = doc.header.batchSize;
+  return `version ${versionNo}, ${/^\d+(\.\d+)?$/.test(b) ? Number(b).toLocaleString('en-IN') : b} ${doc.header.batchUnit}`;
+};

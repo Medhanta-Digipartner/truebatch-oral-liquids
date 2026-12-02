@@ -73,6 +73,11 @@ rules to the table above. Each safety rule refuses with a plain-English message.
     the other form's) is refused.
   - **No negative filler (T10).** A compensating excipient that would go below zero is refused: the batch weight
     cannot be kept, and a deviation is needed.
+  - **An adjusted line is weighed adjusted.** A weighing of a line adjusted for the lot, or compensated by a filler,
+    whose target is the plain batch quantity is refused by the master check (pick "…, adjusted for the lot"). A master
+    made before this rule that weighs a compensated line at its plain quantity puts that line in at its standard
+    quantity: its excess is 0, so the filler is weighed at its own formula quantity (T10: filler = standard −
+    Σ (adjusted − standard)), with the reason in its worked line; the filler never waits for an adjustment no step makes.
   - **Potency units are never a mass.** IU, CFU and activity units never convert to a mass. They become a weight
     only through the lot's content per gram (T18).
 - **TL-14 (in-process checks against the master's limits):**

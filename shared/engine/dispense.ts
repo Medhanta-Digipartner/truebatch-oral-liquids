@@ -95,7 +95,11 @@ export function requirements(doc: MasterDoc, events: readonly StepEvent[], now: 
     const lot = typeof v.values.lot === 'string' ? v.values.lot : null;
     const r = v.state === 'not_applicable' || (ofLot && !lot) ? undefined : evaluate(doc, events, v.key, v.values)[WEIGHED[st.block.id]!];
     const nominal = !r?.ok && v.state !== 'not_applicable' ? lineQuantity(doc, [], v.key, line, false, {}) : undefined;
-    const reason = r?.ok ? null : targetReason(doc, st, v.state === 'not_applicable', ofLot && !lot);
+    // Screen round part 3 (2 Dec 2026, Tablets TB260030): a compensating filler's reason is the engine's own (which line,
+    // which step); a lot recorded while the target is not known is named, so MMS sees that the batch record has the lot.
+    const filler = formulaOf(st)?.adjusted && !!line.adjust?.compensates?.length && line.mg !== undefined && r && !r.ok && v.state !== 'not_applicable';
+    const why = r?.ok ? null : filler ? `compensating filler: ${(r as { message: string }).message.replace(/^Weigh /, 'weigh ')}` : targetReason(doc, st, v.state === 'not_applicable', ofLot && !lot);
+    const reason = why !== null && lot && !ofLot && v.state !== 'not_applicable' ? `lot ${lot} recorded in the batch record; ${why}` : why;
     const tolerance = typeof st.settings.tolerance === 'string' && /^\d+(\.\d+)?$/.test(st.settings.tolerance.trim()) ? st.settings.tolerance.trim() : null;
     return [{ key: v.key, lineKey, stepKey: v.id, stepName: stepPlace(doc, v.key), materialCode: line.code, materialMasterId: line.materialItemId, role: line.role,
       // Loop round 3 (1 Dec 2026: 101.415 g sent as 0.1014 kg, shown in MMS as 101.40 g): the target as worked out (12

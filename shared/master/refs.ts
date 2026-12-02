@@ -21,31 +21,31 @@
  */
 import { findBlock } from '../blocks/index.js';
 import { stepTitle } from '../engine/batch.js';
-import { materialLines, type MasterDoc, type Stage } from './schema.js';
+import { goneWords, materialLines, type MasterDoc, type Stage } from './schema.js';
 
 /** The words for a key that names nothing any more. */
 export const removedWords = (key: string) => `${key} (removed)`;
 
 /** A formula line or packing material by its name; a key that names none, as "key (removed)". */
 export function lineWords(doc: MasterDoc, key: string): string {
-  return materialLines(doc).find((l) => l.key === key)?.name || removedWords(key);
+  return materialLines(doc).find((l) => l.key === key)?.name || goneWords(doc, 'line', key);
 }
 /** A stage by its name; a key that names none, as "key (removed)". */
 export function stageWords(doc: MasterDoc, key: string): string {
-  return doc.stages.find((s) => s.key === key)?.name || removedWords(key);
+  return doc.stages.find((s) => s.key === key)?.name || goneWords(doc, 'stage', key);
 }
 /** A step by its number and title in its stage ("2. Weigh Losartan potassium (API-LOS)"), or "key (removed)". */
 export function stepWords(doc: MasterDoc, stage: Stage | undefined, key: string): string {
   const j = stage?.steps.findIndex((t) => t.key === key) ?? -1;
-  return j < 0 ? removedWords(key) : `${j + 1}. ${stepTitle(doc, stage!.steps[j]!)}`;
+  return j < 0 ? goneWords(doc, 'step', `${stage?.key ?? ''}/${key}`) : `${j + 1}. ${stepTitle(doc, stage!.steps[j]!)}`;
 }
 /** An earlier step's value ("stage/step/name") in words: "Mixing › Stir › Viscosity"; a part that is gone, "key (removed)". */
 export function refWords(doc: MasterDoc, ref: string): string {
   const [sk = '', tk = '', name = ''] = ref.split('/');
   const s = doc.stages.find((x) => x.key === sk);
-  if (!s) return `${removedWords(sk)} › ${tk} › ${name}`;
+  if (!s) return `${goneWords(doc, 'stage', sk)} › ${goneWords(doc, 'step', `${sk}/${tk}`).replace(/ \(removed\)$/, '')} › ${name}`;
   const t = s.steps.find((x) => x.key === tk);
-  if (!t) return `${s.name} › ${removedWords(tk)} › ${name}`;
+  if (!t) return `${s.name} › ${goneWords(doc, 'step', `${sk}/${tk}`)} › ${name}`;
   const b = findBlock(t.block);
   const f = b && [...b.fields, ...b.calcs].find((x) => x.name === name);
   return `${s.name} › ${stepTitle(doc, t)} › ${f?.label ?? removedWords(name)}`;
@@ -69,9 +69,16 @@ function keptAnswers(doc: MasterDoc): MasterDoc {
   return kept.length ? { ...rest, answers: Object.fromEntries(kept) } : rest;
 }
 
+/** The draft with the names of removed items kept (D8), so a reference left to one reads by its name. */
+function keepName(doc: MasterDoc, entries: [string, string | undefined][]): MasterDoc {
+  const add = entries.filter((e): e is [string, string] => !!e[1]);
+  return add.length ? { ...doc, removed: { ...doc.removed, ...Object.fromEntries(add) } } : doc;
+}
+
 /** Removes formula line i, and with it every other line's tick that compensates it and its answers. Step settings that name it stay (see above). */
 export function withoutLine(doc: MasterDoc, i: number): MasterDoc {
   const gone = doc.formula[i]?.key;
+  if (gone !== undefined) doc = keepName(doc, [[`line:${gone}`, doc.formula[i]!.name]]);
   const formula = doc.formula.filter((_, j) => j !== i);
   if (gone === undefined || formula.some((l) => l.key === gone)) return { ...doc, formula };
   const lines = formula.map((l) => {
@@ -90,7 +97,9 @@ export function withoutLine(doc: MasterDoc, i: number): MasterDoc {
 /** Removes packing material i. Its issue and reconciliation steps stay: the master check names them to re-point or remove. */
 export function withoutPackMaterial(doc: MasterDoc, i: number): MasterDoc {
   if (!doc.pack) return doc;
-  return { ...doc, pack: { ...doc.pack, materials: doc.pack.materials.filter((_, j) => j !== i) } };
+  const m = doc.pack.materials[i];
+  const named = m ? keepName(doc, [[`line:${m.key}`, m.name]]) : doc;
+  return { ...named, pack: { ...doc.pack, materials: doc.pack.materials.filter((_, j) => j !== i) } };
 }
 
 /**
@@ -99,6 +108,8 @@ export function withoutPackMaterial(doc: MasterDoc, i: number): MasterDoc {
  */
 export function withoutStage(doc: MasterDoc, i: number): MasterDoc {
   const gone = doc.stages[i]?.key;
+  const st = doc.stages[i];
+  if (st) doc = keepName(doc, [[`stage:${st.key}`, st.name], ...st.steps.map((t): [string, string] => [`step:${st.key}/${t.key}`, stepTitle(doc, t)])]);
   const stages = doc.stages.filter((_, j) => j !== i)
     .map((s) => (gone !== undefined && s.uses.includes(gone) && !doc.stages.some((x, j) => j !== i && x.key === gone) ? { ...s, uses: s.uses.filter((k) => k !== gone) } : s));
   return keptAnswers({ ...doc, stages });
@@ -109,6 +120,7 @@ export function withoutStage(doc: MasterDoc, i: number): MasterDoc {
  * answers. A step that reads one of its values stays: the master check names it.
  */
 export function withoutStep(doc: MasterDoc, si: number, ti: number): MasterDoc {
+  if (doc.stages[si]?.steps[ti]) doc = keepName(doc, [[`step:${doc.stages[si]!.key}/${doc.stages[si]!.steps[ti]!.key}`, stepTitle(doc, doc.stages[si]!.steps[ti]!)]]);
   const stage = doc.stages[si];
   if (!stage) return doc;
   const gone = stage.steps[ti]?.key;

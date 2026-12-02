@@ -2,7 +2,7 @@
 // changes view against the previous version. Each line has a key, so two versions can be compared line by line.
 import { findBlock } from '../../../shared/blocks/index.js';
 import { masterChecks } from '../../../shared/master/checks.js';
-import { masterSchema, materialLines, type FormulaLine, type MasterDoc, type Stage, type Step } from '../../../shared/master/schema.js';
+import { goneWords, masterSchema, materialLines, type FormulaLine, type MasterDoc, type Stage, type Step } from '../../../shared/master/schema.js';
 import { perPackText, unitName } from '../../../shared/engine/stock.js';
 import { stepTitle } from '../../../shared/engine/batch.js';
 import { batchText, claimWords, HEADER_WORDS, packText } from '../../../shared/engine/values.js';
@@ -78,7 +78,7 @@ export function stepText(doc: MasterDoc, t: Step, j: number, units?: Units): str
     t.critical ? 'Critical step.' : '', t.minMinutes ? `Takes at least ${t.minMinutes} minutes.` : '', flow, every,
     t.everyMinutesLater ? `After ${t.everyMinutesLater.afterMinutes} minutes, a round every ${t.everyMinutesLater.everyMinutes} minutes.` : '',
     t.onlyIf ? `Done only when the ${HEADER_WORDS[t.onlyIf.header]} is ${limitText(t.onlyIf.limit)}; otherwise left out.` : '',
-    t.orderAfter ? `Order-critical: after step ${after < 0 ? `${t.orderAfter} (removed)` : `${after + 1}. ${stepTitle(doc, steps[after]!)}`}.` : '',
+    t.orderAfter ? `Order-critical: after step ${after < 0 ? goneWords(doc, 'step', `${doc.stages.find((x) => x.steps.includes(t))?.key ?? ''}/${t.orderAfter}`) : `${after + 1}. ${stepTitle(doc, steps[after]!)}`}.` : '',
     t.applyPerCharge ? `Apply ${t.applyPerCharge.liquid} of the liquid per ${t.applyPerCharge.charge} charged, then stop.` : ''].filter(Boolean).join(' ');
 }
 
@@ -151,6 +151,9 @@ export function describeMaster(doc: MasterDoc, units?: Units, { items = false } 
     // The calculation checks the author answered (or not yet), for the checker and QA; only when there are some.
     ...[{ key: 'answers', title: 'Calculation checks', lines: masterChecks(doc).flatMap((p) => (p.question ? [{ key: p.question.key,
       text: `${placeLabel(doc, p.path)}: ${p.message} ${p.question.answer ? `Answered: ${p.question.answer.choice}${p.question.answer.reason ? `. Reason: ${p.question.answer.reason}` : ''}.` : 'Not answered yet.'}` }] : [])) }].filter((s) => s.lines.length),
+    // Screen round part 3 (D8): the names kept for removed items, which messages about a reference left to one use.
+    ...(doc.removed && Object.keys(doc.removed).length ? [{ key: 'removed', title: 'Removed items (names kept for the messages)', lines: Object.entries(doc.removed)
+      .map(([k, name]) => ({ key: k, text: `${k.startsWith('line:') ? 'Material' : k.startsWith('stage:') ? 'Stage' : 'Step'} removed: ${name}.` })) }] : []),
     ...(items ? [{ key: 'items', title: 'Master data items', lines: [
       { key: 'product', text: `Product ${h.productCode}: master data item ${h.productItemId}.` },
       ...(p ? [{ key: 'bulk', text: `Bulk ${p.bulkCode}: master data item ${p.bulkItemId}.` }] : []),

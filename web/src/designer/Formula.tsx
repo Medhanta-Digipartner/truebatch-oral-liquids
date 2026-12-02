@@ -196,7 +196,7 @@ function AdjustPanel({ doc, line, onChange, problems, onAnswer }: { doc: MasterD
           {stale.map((k) => {
             const o = doc.formula.find((x) => x.key === k);
             return <label key={`stale-${k}`} className="check"><input type="checkbox" checked onChange={() => put({ ...a, compensates: a.compensates?.filter((x) => x !== k) })} />
-              {line.name} makes up for the adjusted quantity of {o?.name ?? k} <span className="error small">({o ? (o.key === line.key ? 'this line itself' : 'not adjusted') : 'removed line'}: untick it)</span></label>;
+              {line.name} makes up for the adjusted quantity of {o?.name ?? doc.removed?.[`line:${k}`] ?? k} <span className="error small">({o ? (o.key === line.key ? 'this line itself' : 'not adjusted') : 'removed line'}: untick it)</span></label>;
           })}
         </fieldset>
       )}

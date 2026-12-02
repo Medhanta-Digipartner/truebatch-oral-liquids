@@ -81,7 +81,7 @@ describe('the requirement and the weighings, worked out in the engine', () => {
 
   it('target_reason: why a target is not known yet, in words for the booth; null once it is', () => {
     const LOT = "lot not picked yet in the batch record (target depends on the lot's assay)";
-    const FILLER = 'compensating filler: worked out after the lines it compensates';
+    const FILLER = 'compensating filler: weigh Examplol first (Granulation › Weigh a material: Examplol): Lactose monohydrate compensates its adjusted quantity';
     expect(requirements(tablet(), [], new Date()).map((r) => [r.lineKey, r.reason])).toEqual([['pvp', null], ['api', LOT], ['lactose', FILLER]]);
     // The lot recorded without its certificate values (typed by hand, not yet typed): the target waits for them.
     const bare = requirements(tablet(), [ev('started', '1.1.0.1'), ev('value', '1.1.0.1', { payload: { values: { lot: 'API-1' } } })], new Date()).find((r) => r.lineKey === 'api')!;
@@ -271,7 +271,7 @@ describe('batch_requirement_v1: what each weighing step must dispense, read by M
     expect(rows.map((r) => [r.line_key, r.step_key, r.material_code, r.role, r.target_quantity, r.unit, r.tolerance_pct, r.target_lot_number, r.dispensed, r.target_reason])).toEqual([
       ['pvp', '0.1.0.1', 'MAT-003', 'excipient', '1.000', 'kg', '0.5', null, false, null],
       ['api', '1.1.0.1', 'MAT-001', 'api', null, 'kg', '0.5', null, false, "lot not picked yet in the batch record (target depends on the lot's assay)"],
-      ['lactose', '1.1.1.1', 'MAT-002', 'excipient', null, 'kg', '0.5', null, false, 'compensating filler: worked out after the lines it compensates']]);
+      ['lactose', '1.1.1.1', 'MAT-002', 'excipient', null, 'kg', '0.5', null, false, 'compensating filler: weigh Examplol first (Granulation › Weigh a material: Examplol): Lactose monohydrate compensates its adjusted quantity']]);
     // target_reason is the view's last column (columns are only ever added at the end).
     const cols = await t.owner.unsafe<{ name: string }[]>(`select attname as name from pg_attribute where attrelid = '${t.schema}_report.batch_requirement_v1'::regclass and attnum > 0 order by attnum`);
     expect(cols.map((c) => c.name).slice(-8, -4)).toEqual(['dispensed', 'read_at', 'data_as_of', 'target_reason']);
