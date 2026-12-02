@@ -4,9 +4,9 @@ import { blocking, masterChecks } from '../shared/master/checks.js';
 import { masterSchema } from '../shared/master/schema.js';
 import { stepTitle } from '../shared/engine/batch.js';
 import { perPackText } from '../shared/engine/stock.js';
-import { describeMaster, diffMasters, stepText } from '../web/src/designer/describe.js';
+import { describeMaster, headerValuesText, diffMasters, stepText } from '../web/src/designer/describe.js';
 import { dispensing, workedExample } from '../web/src/designer/example.js';
-import { answerDoc, earlierRefs, neededKind, scaleDoc, stepFrom } from '../web/src/designer/model.js';
+import { answerDoc, copiedHeader, copiedKeys, earlierRefs, neededKind, scaleDoc, stepFrom, withoutStage } from '../web/src/designer/model.js';
 import { sentence, sentenceText } from '../web/src/designer/sentences.js';
 import { SKELETON_LIST, skeletonStages } from '../web/src/designer/skeletons.js';
 import { tablet, unplaced } from './engine-fixture.js';
@@ -190,5 +190,34 @@ describe('master designer', () => {
     // A changed item asks again: the answer was for the warning as it read then.
     const changed = { ...next, formula: next.formula.map((l, i) => (i === 0 ? { ...l, mg: '90.0' } : l)) };
     expect(masterChecks(changed).find((p) => p.question?.key === 'label-basis/api')?.question?.answer).toBeUndefined();
+  });
+  it('B1: a copy takes the header values of the master picked, on every pick; an empty one stays empty', () => {
+    const first = { ...tablet().header, batchSize: '100', densityGPerMl: '1.200' };
+    const picked = { ...tablet().header, batchSize: '50' };
+    delete picked.densityGPerMl;
+    const typed = { ...tablet().header, productItemId: 'new', productCode: 'NEW-1', productName: 'New product' };
+    const once = copiedHeader(typed, first, copiedKeys(typed, first));
+    expect(once.densityGPerMl).toBe('1.200');
+    const again = copiedHeader(once, picked, copiedKeys(once, picked));
+    expect(again.batchSize).toBe('50');
+    expect(again.densityGPerMl).toBeUndefined();
+    expect([again.productItemId, again.productCode, again.productName]).toEqual(['new', 'NEW-1', 'New product']);
+  });
+  it('B2: removing a stage removes it from the other stages\' "uses"', () => {
+    const d = tablet();
+    d.stages[0]!.produces = { name: 'syrup', holdHours: 24 };
+    d.stages[1]!.uses = [d.stages[0]!.key];
+    const gone = d.stages[0]!.key;
+    const stages = withoutStage(d.stages, 0);
+    expect(stages).toHaveLength(d.stages.length - 1);
+    expect(stages.some((s) => s.uses.includes(gone))).toBe(false);
+    expect(masterChecks({ ...d, stages }).map((p) => p.message).join('\n')).not.toMatch(/is not an earlier stage/);
+  });
+  it('the plain view names only the header values that apply to the product type, each with its unit', () => {
+    const h = { ...tablet().header, type: 'solution' as const, claimPer: 'dose volume' as const, densityGPerMl: '1.060', densityAtC: '20', doseVolumeMl: '5' };
+    expect(headerValuesText(h)).toBe('claim per dose volume; density 1.060 g/mL at 20 °C; dose volume 5 mL');
+    const powder = { ...tablet().header, type: 'dry syrup' as const, claimPer: 'dose volume' as const, doseVolumeMl: '5', fillWeightG: '30' };
+    delete powder.densityGPerMl;
+    expect(headerValuesText(powder)).toBe('claim per dose volume; dose volume 5 mL; fill weight 30 g; volume after reconstitution not set');
   });
 });

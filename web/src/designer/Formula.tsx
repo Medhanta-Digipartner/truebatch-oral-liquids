@@ -16,6 +16,9 @@ const HERE = { stage: 0, sub: 1, step: 0, round: 1 };
 const PLACES = [['', '—'], ['intragranular', 'Granules'], ['extragranular', 'Blended after granulation'], ['binder', 'Binder solution'], ['coating', 'Coating of the granules']] as const;
 const total = (lines: FormulaLine[]) => { const r = t2Total({ values: lines.map((l) => `${l.mg || '0'} mg`), unit: 'mg' }); return r.ok ? r.value : null; };
 
+// Screen round 2 Dec 2026 (D1): the role select shows a short name (the long one was cut); its tooltip says it in full.
+const ROLE_TITLE: Record<string, string> = { api: 'API', excipient: 'Excipient', solvent: 'Vehicle made up to volume, or removed in processing' };
+
 export function FormulaTable({ doc, onChange, md, masters, selected, onSelect, problems, onAnswer }: {
   doc: MasterDoc; onChange: (d: MasterDoc) => void; md: MasterData; masters: MasterRow[]; selected?: number; onSelect: (i?: number) => void; problems: Problem[]; onAnswer?: OnAnswer;
 }) {
@@ -45,8 +48,8 @@ export function FormulaTable({ doc, onChange, md, masters, selected, onSelect, p
                   <tr key={l.key} className={selected === i ? 'sel' : bad ? 'bad-row' : ''} onClick={() => onSelect(i)}>
                     <td><b>{l.code}</b><span className="cell-sub">{l.name}</span></td>
                     <td><Decimal label={`mg per ${per} of ${l.name}`} placeholder={powder ? '' : 'q.s.'} value={l.mg} onChange={(v) => put(i, v ? { ...l, mg: v } : (({ mg: _, ...x }) => x)(l))} /></td>
-                    <td><select aria-label={`Role of ${l.name}`} value={l.role} onChange={(e) => put(i, { ...l, role: e.target.value as FormulaLine['role'] })}>
-                      <option value="api">API</option><option value="excipient">Excipient</option><option value="solvent">Vehicle made up to volume, or removed in processing</option></select></td>
+                    <td><select aria-label={`Role of ${l.name}`} title={ROLE_TITLE[l.role]} value={l.role} onChange={(e) => put(i, { ...l, role: e.target.value as FormulaLine['role'] })}>
+                      <option value="api">API</option><option value="excipient">Excipient</option><option value="solvent" title="Vehicle made up to volume, or removed in processing">Vehicle or removed</option></select></td>
                     {powder && <td><select aria-label={`Place of ${l.name}`} value={l.place ?? ''}
                       onChange={(e) => put(i, e.target.value ? { ...l, place: e.target.value as NonNullable<FormulaLine['place']> } : (({ place: _, ...x }) => x)(l))}>
                       {PLACES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></td>}
