@@ -85,6 +85,23 @@ export function stepText(doc: MasterDoc, t: Step, j: number, units?: Units): str
  * The master in sentences. `items`: also the master data item of the product and of each material (an id, so only for
  * the changes view, where it shows only when it changed: the same code and name picked as another item).
  */
+/**
+ * Screen round 2 Dec 2026: the header values that apply to the product type and claim basis (as the Header tab asks for
+ * them), each with its unit; one that does not apply is named only when it is set.
+ */
+export function headerValuesText(h: MasterDoc['header']): string {
+  const powder = h.type === 'dry syrup';
+  const value = (name: string, v: string | undefined, unit: string, applies: boolean) => (v ? `${name} ${v} ${unit}` : applies ? `${name} not set` : undefined);
+  return [
+    h.claimPer ? `claim per ${h.claimPer}` : 'claim per: not set',
+    h.densityGPerMl ? `density ${h.densityGPerMl} g/mL${h.densityAtC ? ` at ${h.densityAtC} °C` : !powder ? ' (temperature not set)' : ''}` : !powder ? 'density not set' : undefined,
+    value('dose volume', h.doseVolumeMl, 'mL', h.claimPer === 'dose volume'),
+    value('drops per mL', h.dropsPerMl, '', h.claimPer === 'drop'),
+    value('fill weight', h.fillWeightG, 'g', powder),
+    value('volume after reconstitution', h.reconstitutedMl, 'mL', powder && h.claimPer !== 'g of powder'),
+  ].filter(Boolean).map((t) => t!.trim()).join('; ');
+}
+
 export function describeMaster(doc: MasterDoc, units?: Units, { items = false } = {}): Section[] {
   const h = doc.header;
   const p = doc.pack;
@@ -93,7 +110,7 @@ export function describeMaster(doc: MasterDoc, units?: Units, { items = false } 
     ...(h.type ? [{ key: 'type', text: `${TYPE_TEXT[h.type]}${h.rxOtc ? `, ${h.rxOtc}` : ''}${h.doses ? `, ${h.doses}` : ''}.` }] : []),
     { key: 'claim', text: h.claimPer === 'none' ? 'No label claim (a diluent or vehicle batch).' : `Label claim ${claimWords(doc)}${h.claimAs ? `, as ${h.claimAs}` : ''}${h.claimPer === 'drop' && h.dropsPerMl ? `; ${h.dropsPerMl} drops per mL` : ''}.` },
     // The header values the claim and batch sentences may not word (by the product type and claim basis): said here.
-    { key: 'values', text: `Header values: claim per ${h.claimPer ?? '(not set)'}; density ${h.densityGPerMl ?? '(not set)'} g/mL at ${h.densityAtC ?? '(not set)'} °C; dose volume ${h.doseVolumeMl ?? '(not set)'} mL; ${h.dropsPerMl ?? '(not set)'} drops per mL; fill weight ${h.fillWeightG ?? '(not set)'} g; ${h.reconstitutedMl ?? '(not set)'} mL after reconstitution.` },
+    { key: 'values', text: `Header values: ${headerValuesText(h)}.` },
     ...(h.dispensingRooms?.length ? [{ key: 'dispensing', text: `Weighed in the dispensing rooms ${h.dispensingRooms.join(', ')}.` }] : []),
   ];
   const formula: Section = { key: 'formula', title: 'Formula', lines: doc.formula.map((l) => ({ key: l.key,

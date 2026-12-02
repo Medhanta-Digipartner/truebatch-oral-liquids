@@ -59,6 +59,9 @@ fieldset.plain { border: 0; padding: 0; margin: 0; min-width: 0; }
 .cp-answer select, .cp-answer input { min-width: 0; flex: 1 1 120px; font-size: 0.84rem; }
 .cp-answer button { min-height: 0; padding: 4px 10px; font-size: 0.82rem; }
 .check-panel .cp-answer select, .check-panel .cp-answer input { flex-basis: 100%; }
+/* Screen round 2 Dec 2026 (D2): an answer's long choice no longer widens the panel past its edge (the items were cut). */
+.check-panel, .cp-list { grid-template-columns: minmax(0, 1fr); }
+.check-panel .cp-answer select { width: 100%; }
 .check-panel .cp-answer { margin: 0 10px 8px 38px; overflow-wrap: anywhere; }
 p.cp-answer { display: block; }
 p.cp-answer .link { margin-left: 8px; }
@@ -192,7 +195,7 @@ td.num { display: table-cell; max-width: none; }
 .formula-table input.dec { width: 5.5em !important; }
 .formula-table th { padding: 10px; }
 .step-settings > select, .d-section > select { max-width: 100%; }
-.formula-table select[aria-label^='Role'] { max-width: 8.5em; }
+.formula-table select[aria-label^='Role'] { max-width: 11em; }
 .formula-table select[aria-label^='Place'] { max-width: 10em; }
 .formula-table td .link { font-size: 0.85rem; text-align: left; min-height: 0; padding: 2px 0; }
 .formula-table td, .formula-table th { padding-left: 8px; padding-right: 8px; }
