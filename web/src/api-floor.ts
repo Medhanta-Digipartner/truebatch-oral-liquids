@@ -63,14 +63,18 @@ export const sourceWords = (s: Source | undefined) => (!s ? '' : s.from === 'han
 
 /** A pick list read through a link (pull, don't type): empty when the link is absent or down, and then the value is typed. */
 export function useLinked<T>(url: string | null, list: string): T[] {
-  const [items, setItems] = useState<T[]>([]);
+  return useLinkedRead<T>(url, list).items;
+}
+/** The same, and whether the read is still on its way (screen round 2 Dec 2026, D4: "loading lots…", not an empty list). */
+export function useLinkedRead<T>(url: string | null, list: string): { items: T[]; loading: boolean } {
+  const [read, setRead] = useState<{ url: string | null; items: T[] }>({ url: null, items: [] });
   useEffect(() => {
     if (!url) return;
     let live = true;
-    void api<Record<string, T[]>>('GET', url).then((r) => live && setItems(r[list] ?? []), () => {});
+    void api<Record<string, T[]>>('GET', url).then((r) => live && setRead({ url, items: r[list] ?? [] }), () => live && setRead({ url, items: [] }));
     return () => { live = false; };
   }, [url, list]);
-  return items;
+  return { items: read.items, loading: !!url && read.url !== url };
 }
 
 /**

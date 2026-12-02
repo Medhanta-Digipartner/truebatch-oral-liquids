@@ -330,19 +330,36 @@ export const TRUEBATCH_PRODUCTS: Record<string, string> = {
   truebatch_capsules_packing: 'TrueBatch Capsules Packing', truebatch_liquids: 'TrueBatch Oral Liquids', truebatch_liquids_packing: 'TrueBatch Oral Liquids Packing',
   truebatch_api: 'TrueBatch API', truebatch_injectables: 'TrueBatch Injectables', truebatch_injectables_packing: 'TrueBatch Injectables Packing',
 };
-export interface SiblingUse { product: string; quantity: string; unit: string }
+export interface SiblingUse { product: string; lotNumber: string; quantity: string; unit: string }
 export interface Sibling { product: string; link: Link }
 export const siblingsClient = (siblings: readonly Sibling[]) => ({
   products: siblings.map((x) => x.product),
-  /** What the other products used of a lot now (not taken from MMS dispensing), and the products not read (off or down). */
-  usesOf: async (lotNumber: string): Promise<{ uses: SiblingUse[]; off: string[] }> => {
+  /**
+   * What the other products used of these lots now (not taken from MMS dispensing), and the products not read (off or
+   * down). Screen round 2 Dec 2026 (D4: a pick list took 5-10 s): one read per product for all the lots, the products
+   * read at the same time; `waitMs` (the pick list): a product that has not answered by then is counted as not read.
+   */
+  usesOf: async (lotNumbers: string | readonly string[], waitMs?: number): Promise<{ uses: SiblingUse[]; off: string[] }> => {
+    const lots = [...new Set((typeof lotNumbers === 'string' ? [lotNumbers] : lotNumbers).map((x) => x.toLowerCase()))];
     const uses: SiblingUse[] = [];
     const off: string[] = [];
-    for (const { product, link: l } of siblings) {
-      const r = await l.read(async (q, v) => q<{ quantity: string; unit: string }[]>`
-        select quantity::text, unit from ${v('material_use_v1')} m
-        where lower(lot_number) = lower(${lotNumber}) and coalesce(to_jsonb(m) ->> 'from_mms', 'false') <> 'true' and quantity is not null limit 5000`);
-      if (r.state === 'ok') uses.push(...r.value.map((x) => ({ product, quantity: x.quantity, unit: x.unit })));
+    if (!lots.length) return { uses, off };
+    const reads = await Promise.all(siblings.map(async ({ product, link: l }) => {
+      const read = l.read(async (q, v) => q<{ lot_number: string; quantity: string; unit: string }[]>`
+        select lot_number, quantity::text, unit from ${v('material_use_v1')} m
+        where lower(lot_number) = any(${lots}) and coalesce(to_jsonb(m) ->> 'from_mms', 'false') <> 'true' and quantity is not null limit 5000`);
+      if (waitMs === undefined) return { product, r: await read };
+      read.catch(() => undefined);   // a late failure after the wait is not an unhandled rejection
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<null>((done) => { timer = setTimeout(() => done(null), waitMs); });
+      try {
+        return { product, r: await Promise.race([read, late]) };
+      } finally {
+        clearTimeout(timer);
+      }
+    }));
+    for (const { product, r } of reads) {
+      if (r?.state === 'ok') uses.push(...r.value.map((x) => ({ product, lotNumber: x.lot_number, quantity: x.quantity, unit: x.unit })));
       else off.push(product);
     }
     return { uses, off };
