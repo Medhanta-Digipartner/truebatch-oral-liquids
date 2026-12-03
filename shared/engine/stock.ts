@@ -207,6 +207,29 @@ export function lotPickOrder<T extends { left: string | null; need: string | nul
   return [...kept.filter(covers), ...kept.filter((x) => !covers(x))];
 }
 
+/**
+ * The refusal of a quantity beyond what is available of a lot in MMS (server stockProblem), in the unit of the field
+ * typed (screen round 3 Dec 2026, D10: "Lot P26-0001 has 0.25 kg available" for a field in g reads "250 g ... Take at
+ * most 250 g"). `had`: what is left, MMS's stock, this product's and the other products' use, in the lot's unit;
+ * `typed`: the field as typed; `used`: what it takes from the lot (the issued less any returned). A count, or a field
+ * whose unit is not of the lot unit's kind, keeps the lot's unit.
+ */
+export function lotLeftRefusal(lot: string, had: { left: Dec; stock: Dec; used: Dec; others: Dec; all: Dec | null }, lotUnit: string, typed: Q, used: Q, productName: string): string {
+  const inField = inLotUnit({ value: '1', unit: lotUnit }, typed.unit) !== null && !COUNT.includes(lotUnit.trim().toLowerCase());
+  const unit = inField ? typed.unit : lotUnit;
+  const conv = (d: Dec) => (inField ? inLotUnit({ value: d.toString(), unit: lotUnit }, typed.unit)! : d);
+  const available = conv(had.left);
+  const want = inLotUnit(used, unit) ?? new Dec(used.value);
+  // What may be typed: what is available plus what the field does not take from the lot (counted back as returned).
+  const extra = inField && typed.unit === used.unit ? Dec.max(new Dec(typed.value).minus(used.value), 0) : new Dec(0);
+  const why = had.left === had.all ? 'after use in all TrueBatch products'
+    : `${conv(had.stock)} ${unit} in stock less ${conv(had.used)} ${unit} already used in ${productName}${had.others.gt(0) ? ` and ${conv(had.others)} ${unit} in the other TrueBatch products` : ''}`;
+  return `Lot ${lot} has ${available} ${unit} available in MMS (${why}): `
+    + `${want} ${unit} cannot be taken from it. ${available.gt(0) ? `Take at most ${available.plus(extra)} ${unit}, or another lot.` : 'Take another lot.'}`;
+}
+/** Of a step's values, the packing material's quantity issued as typed (D10), else null. */
+export const issuedTyped = (values: Record<string, Value>): Q | null => (isQ(values.issued) ? { value: String(values.issued.value), unit: String(values.issued.unit) } : null);
+
 /** A quantity in the lot's unit, or null when its unit is not of the lot unit's kind. */
 export function inLotUnit(q: Q, lotUnit: string): Dec | null {
   const from = UNIT[q.unit.trim().toLowerCase()];

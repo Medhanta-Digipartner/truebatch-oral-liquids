@@ -5,7 +5,7 @@ import { findUnit } from '../shared/templates/index.js';
 import type { Content, TDocumentDefinitions } from 'pdfmake/interfaces.js';
 import { findBlock, type Block } from '../shared/blocks/index.js';
 import { materialLines, type Step } from '../shared/master/schema.js';
-import { batchText, packText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, countWords, headline, limitOf, withoutVerdict, workedLine, statusWords, CERTIFICATE, handWhy, perPackText, trainingOf, trainingText, trainingTyped, skillText, bulkCheckedText, bulkNotCheckedText, bulkOpenText, qcReportText, requestWords, roomLines, ROOM_CLEARANCE, type BulkDeviations, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value, outOfLimitsThen } from '../shared/engine/index.js';
+import { groupedNumbers, batchText, packText, batchView, deviations, exceptions, exceptionText, NOTE_EVENTS, deviationNumber, deviationText, fieldLabel, handFields, lateItems, lineQuantity, notYetText, cutShort, terminatedText, TERMINATED_STATE, openSteps, PROVIDER_NAME, deviationStatusWords, stepTitle, unitName, countWords, headline, limitOf, withoutVerdict, workedLine, statusWords, CERTIFICATE, handWhy, perPackText, trainingOf, trainingText, trainingTyped, skillText, bulkCheckedText, bulkNotCheckedText, bulkOpenText, qcReportText, requestWords, roomLines, ROOM_CLEARANCE, type BulkDeviations, type DeviationStatus, type EventKind, type Source, type Stored, type StepView, type Value, outOfLimitsThen } from '../shared/engine/index.js';
 import type { LoadedBatch } from './routes/batches.js';
 import { pageFrame, plant, runs } from './pdf.js';
 import { plantText } from '../shared/plant-time.js';
@@ -303,8 +303,8 @@ function resultLines(block: Block, st: Step, v: StepView, who: (id: number | nul
     // the label is not said twice.
     // A figure leads, with its limit (owner, 17 Nov 2026); the worked lines follow without their verdict, which the
     // verdict line under them says once.
-    const h = headline(r) && counted(headline(r)!);
-    const limit = limitOf(r) && counted(limitOf(r)!);
+    const h = headline(r) && groupedNumbers(counted(headline(r)!));
+    const limit = limitOf(r) && groupedNumbers(counted(limitOf(r)!));
     const shown = withoutVerdict(text(workedLine(r)));
     const lead = h ? `${label(name)}: ${h}${limit ? ` (limit ${limit})` : ''}` : shown.toLowerCase().startsWith(label(name).toLowerCase()) ? shown : `${label(name)}: ${shown}`;
     return [

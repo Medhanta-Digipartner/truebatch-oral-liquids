@@ -15,8 +15,18 @@ export const outOfLimitsThen = (out: readonly string[], full = false) => plantTe
 // The verdict at the end of a worked line ("…: PASS", "…: pass", "…: within limits", "…: OUT OF LIMITS (…)"), said once
 // elsewhere; a demo note after it stays.
 const VERDICT = /:\s*(?:PASS|pass|within limits|FAIL|OUT OF LIMITS(?: \([^)]*\))?)(?=\s*(?: · DEMO: wait skipped)?\s*$)/;
-/** A worked line without its closing verdict, its rounding written the one way of today (tidyRounding). */
-export const withoutVerdict = (t: string) => tidyRounding(t).replace(VERDICT, '');
+/** A worked line without its closing verdict, its rounding written the one way of today (tidyRounding), its whole
+ * numbers grouped as the pages show them (groupedNumbers). */
+export const withoutVerdict = (t: string) => groupedNumbers(tidyRounding(t).replace(VERDICT, ''));
+
+/**
+ * Whole numbers of five digits or more with Indian thousands separators, as the pages show them ("25,000 tablets"):
+ * screen round 3 Dec 2026 (D9, "50.0 mg × 25000 tablets" in "How it was worked out" and the batch PDF). A number in a
+ * code, a lot or batch number, a date or a decimal is left as it is. Display only.
+ */
+export const groupedNumbers = (text: string) =>
+  text.replace(/(?<![\w.,/:-])(?<!\b(?:[Ll]ot|[Bb]atch|[Nn]o\.?|[Rr]eport|[Rr]equest|AR|#) )\d{5,}(?![\w,/:-]|\.\d)/g, indianGroups);
+const indianGroups = (n: string) => `${n.slice(0, -3).replace(/\B(?=(\d{2})+$)/g, ',')},${n.slice(-3)}`;
 
 // A rounding to the limit's decimals as older records wrote it (display backlog item 6): one written out although it
 // changed nothing ("0.00 nos rounded to 0 decimals (as the limit is written) = 0 nos" reads "0 nos"), and one without

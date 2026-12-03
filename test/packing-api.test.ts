@@ -409,14 +409,15 @@ describe('a packing batch from a released bulk batch', () => {
     for (const text of ['"1 carton per pack"', 'Lot CARTON-1: 10200 nos', 'Quantity issued: 10200 nos', 'Used in good packs: 9840 nos']) expect(pdf).toContain(text);
     for (const text of ['"1 units per pack"', 'Lot CARTON-1: 10200 units', 'Quantity issued: 10200 units']) expect(pdf).not.toContain(text);
     // The reconciliation's worked line counts as its fields do, in the steps and in the packing materials table.
-    expect(pdf).toMatch(/\(9840 nos used \+ \d+ nos destroyed \+ \d+ nos returned\) ÷ 10200 nos/);
-    expect(pdf).not.toMatch(/\d+ units (used|destroyed|returned)|÷ 10200 units/);
+    expect(pdf).toMatch(/\(9840 nos used \+ \d+ nos destroyed \+ \d+ nos returned\) ÷ 10,200 nos/);
+    expect(pdf).not.toMatch(/\d+ units (used|destroyed|returned)|÷ 10,?200 units/);
     // The bulk in L, the bottles to fill (bulk ÷ fill target), the fill round and its time against the bulk hold, the
     // finished goods: the bulk in packs, samples and rejected bottles × the fill target, the yield in packs.
-    for (const text of ['Bulk issued: 615 L', 'Theoretical packs (containers to fill): 10000 packs', '615 L ÷ 61.5 mL = 10000 packs', 'Bulk hold (hours, from the master of the bulk): 720',
+    // Screen round 3 Dec 2026 (D9): whole numbers of five digits or more grouped as on the pages.
+    for (const text of ['Bulk issued: 615 L', 'Theoretical packs (containers to fill): 10,000 packs', '615 L ÷ 61.5 mL = 10,000 packs', 'Bulk hold (hours, from the master of the bulk): 720',
       'Fill of 10 bottles: 76.9, 76.9, 76.9, 76.9, 76.9, 76.9, 76.9, 76.9, 76.9, 76.9 g', 'Mean fill: 76.9 g (limit 76.0 to 77.8 g)', 'Time since the bulk was ready: 24 h (limit not more than 720 h)',
       'Defective closures: 0 units; limit not more than 0 units', 'Room temperature: 25 °C (limit not more than 30 °C)', 'Cartons checked: 10 nos',
-      'Good packs in finished cartons: 9800 packs', 'Filled containers rejected: 60 units', 'Bulk left (returned or destroyed): 5.0 L', '9800 packs ÷ 10000 packs × 100 = 98.0 %',
+      'Good packs in finished cartons: 9800 packs', 'Filled containers rejected: 60 units', 'Bulk left (returned or destroyed): 5.0 L', '9800 packs ÷ 10,000 packs × 100 = 98.0 %',
       '61.5 mL × 9800 packs = 602.700 L', 'Accountability of the bulk issued: 99.8 % (limit 99.5 to 100.5 %)']) expect(pdf).toContain(text);
     expect(pdf).not.toMatch(/Theoretical packs[^"]*: \d+ units|\d\.0+ packs|tablets ÷|blister/);
     // A check's line that states its own question says it once.

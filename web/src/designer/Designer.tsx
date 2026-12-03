@@ -9,7 +9,7 @@ import { masterSchema, type MasterDoc } from '../../../shared/master/schema.js';
 import { CheckPanel, type OnAnswer } from './CheckPanel.js';
 import { FormulaTable } from './Formula.js';
 import { HeaderFields } from './Header.js';
-import { answerDoc, placeOf, type Place } from './model.js';
+import { answerDoc, placeOf, withItemNames, type Place } from './model.js';
 import { Preview } from './Preview.js';
 import { Process } from './Process.js';
 import { Review } from './Review.js';
@@ -53,6 +53,12 @@ export function Designer({ me, versionId, onBack, onOpen }: { me: Me; versionId:
     loadMasterData().then(setMd, (e: Error) => setError(e.message));
     void listMasters().then(setRows);
   }, [versionId]);
+  // D11 (screen round 3 Dec 2026): a line removed before D8 kept its name is named from master data by its item code.
+  useEffect(() => {
+    if (!doc || !md) return;
+    const named = withItemNames(doc, md.materials);
+    if (named !== doc) { setDoc(named); latest.current = named; }
+  }, [doc, md]);
 
   const editable = v?.state === 'draft' && can(me, 'master.author');
   const persist = async (d: MasterDoc) => {

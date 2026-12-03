@@ -3,7 +3,7 @@
  * the event log is the single source of truth.
  */
 import { findBlock, type Block } from '../blocks/index.js';
-import { goneWords, materialLines, type MasterDoc, type Step } from '../master/schema.js';
+import { lineName, lineQualifier, goneWords, materialLines, type MasterDoc, type Step } from '../master/schema.js';
 import { keyId, sinceUndo, stepState, type EventKind, type State, type StepEvent, type StepKey } from './state.js';
 import { c1WithinLimits, convert, Dec, findUnit } from '../templates/index.js';
 import { currentValues, sameValue, durationId, durations, evaluate, failed, headerValue, HEADER_WORDS, inputChanges, type Current } from './values.js';
@@ -40,9 +40,11 @@ export function stepTitle(doc: MasterDoc, st: Step): string {
   const block = findBlock(st.block);
   const line = Object.values(st.settings).find((v): v is { formula: string } => typeof v === 'object' && 'formula' in v);
   const m = line && materialLines(doc).find((l) => l.key === line.formula);
-  if (m && block?.title) return block.title.replace('{material}', `${m.name} (${m.code})`);
+  // D12: a material in two layers (or places) of the master says which one.
+  const q = m ? lineQualifier(doc, m.key) : '';
+  if (m && block?.title) return block.title.replace('{material}', `${m.name} (${m.code}${q ? `, ${q}` : ''})`);
   // Fix S5 (D5): a material no longer in the master reads as its key and "(removed)" (the master check names it).
-  const what = line ? m?.name ?? goneWords(doc, 'line', line.formula) : typeof st.settings.what === 'string' ? st.settings.what : undefined;
+  const what = line ? (m ? lineName(doc, m) : goneWords(doc, 'line', line.formula)) : typeof st.settings.what === 'string' ? st.settings.what : undefined;
   // A pack without a leaflet has its cartons checked, not a leaflet (owner, 17 Nov 2026).
   if (block?.id === 'carton-check' && doc.pack && !doc.pack.materials.some((x) => x.kind === 'leaflet')) return 'Carton check';
   // Loop round 2 (30 Nov 2026): the closures are checked against the packing master's closure, named with the step.

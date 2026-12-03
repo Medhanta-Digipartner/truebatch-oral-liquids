@@ -21,14 +21,15 @@
  */
 import { findBlock } from '../blocks/index.js';
 import { stepTitle } from '../engine/batch.js';
-import { goneWords, materialLines, type MasterDoc, type Stage } from './schema.js';
+import { lineName, goneWords, materialLines, type MasterDoc, type Stage } from './schema.js';
 
 /** The words for a key that names nothing any more. */
 export const removedWords = (key: string) => `${key} (removed)`;
 
 /** A formula line or packing material by its name; a key that names none, as "key (removed)". */
 export function lineWords(doc: MasterDoc, key: string): string {
-  return materialLines(doc).find((l) => l.key === key)?.name || goneWords(doc, 'line', key);
+  const l = materialLines(doc).find((x) => x.key === key);
+  return (l?.name && lineName(doc, l)) || goneWords(doc, 'line', key);
 }
 /** A stage by its name; a key that names none, as "key (removed)". */
 export function stageWords(doc: MasterDoc, key: string): string {
@@ -67,6 +68,38 @@ function keptAnswers(doc: MasterDoc): MasterDoc {
   if (kept.length === Object.keys(doc.answers).length) return doc;
   const { answers: _, ...rest } = doc;
   return kept.length ? { ...rest, answers: Object.fromEntries(kept) } : rest;
+}
+
+/** A key made from a name or item code, as the designer makes them ("API-BCL" → "api-bcl"); newKey adds "-2" … when taken. */
+export const keyBase = (base: string) => base.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30) || 'item';
+
+/** Every formula line or packing material key the master names by reference (step settings, fillers, second APIs, ratios). */
+function lineRefs(doc: MasterDoc): Set<string> {
+  const out = new Set<string>();
+  for (const s of doc.stages) for (const t of s.steps) for (const v of Object.values(t.settings ?? {})) {
+    if (v && typeof v === 'object' && 'formula' in v && typeof v.formula === 'string') out.add(v.formula);
+  }
+  for (const l of doc.formula) {
+    const a = l.adjust as { compensates?: string[]; content?: { second?: { line?: string } } } | undefined;
+    for (const k of a?.compensates ?? []) out.add(k);
+    if (a?.content?.second?.line) out.add(a.content.second.line);
+  }
+  for (const r of (doc.header as { ratios?: { first: string; second: string }[] }).ratios ?? []) { out.add(r.first); out.add(r.second); }
+  return out;
+}
+
+/**
+ * Screen round 3 Dec 2026 (D11): a line removed before the names of removed items were kept (D8) is named from master
+ * data, by the item code its key was made from ("api-bcl" → API-BCL → its name); the key only when no item matches.
+ * The names are added to `removed` as D8 keeps them; a name kept already stays.
+ */
+export function withItemNames(doc: MasterDoc, items: readonly { code: string; name: string }[]): MasterDoc {
+  const here = new Set(materialLines(doc).map((l) => l.key));
+  const add = [...lineRefs(doc)].filter((k) => !here.has(k) && !doc.removed?.[`line:${k}`]).map((k): [string, string | undefined] => {
+    const item = items.find((i) => keyBase(i.code) === k) ?? items.find((i) => k.startsWith(`${keyBase(i.code)}-`) && /^\d+$/.test(k.slice(keyBase(i.code).length + 1)));
+    return [`line:${k}`, item?.name];
+  });
+  return keepName(doc, add);
 }
 
 /** The draft with the names of removed items kept (D8), so a reference left to one reads by its name. */

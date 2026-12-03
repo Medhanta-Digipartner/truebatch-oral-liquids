@@ -241,6 +241,30 @@ export type PackMaterial = z.infer<typeof packMaterialSchema>;
 /** Every material a step may name: the formula lines, or a packing master's packing materials. */
 export const materialLines = (doc: MasterDoc): (FormulaLine | PackMaterial)[] => [...doc.formula, ...(doc.pack?.materials ?? [])];
 
+const PLACE_WORDS: Record<string, string> = { intragranular: 'intragranular', extragranular: 'extragranular', binder: 'binder solution', coating: 'coating', shell: 'shell' };
+/**
+ * Screen round 3 Dec 2026 (D12): what tells a line from another line of the same name ("layer 1", "extragranular",
+ * "coating layer 2"), for lists and titles where both appear; '' when no other line has its name. As a last resort its
+ * place in the list ("line 3").
+ */
+export function lineQualifier(doc: MasterDoc, key: string): string {
+  type Loose = { key: string; name: string; place?: string; layer?: number; stage?: string };
+  const all = materialLines(doc) as unknown as Loose[];
+  const i = all.findIndex((l) => l.key === key);
+  const me = all[i];
+  if (!me) return '';
+  const twins = all.filter((x) => x.key !== key && x.name === me.name);
+  if (!twins.length) return '';
+  const layer = (x: Loose) => (x.place !== 'coating' ? x.layer : undefined);
+  const parts: string[] = [];
+  if (layer(me) !== undefined && twins.some((t) => layer(t) !== layer(me))) parts.push(`layer ${layer(me)}`);
+  if (me.place && twins.some((t) => t.place !== me.place)) parts.push(me.place === 'coating' && me.layer ? `coating layer ${me.layer}` : PLACE_WORDS[me.place] ?? me.place);
+  else if (me.place === 'coating' && me.layer && twins.some((t) => t.layer !== me.layer)) parts.push(`coating layer ${me.layer}`);
+  return parts.length ? parts.join(', ') : `line ${i + 1}`;
+}
+/** A line's name, with what tells it from another line of the same name (lineQualifier): "MCC PH101 (layer 1)". */
+export const lineName = (doc: MasterDoc, l: { key: string; name: string }): string => { const q = lineQualifier(doc, l.key); return q ? `${l.name} (${q})` : l.name; };
+
 // 'deleted': a draft deleted with a reason (fix round 21 Nov 2026, A4); kept, no longer listed.
 export const MASTER_STATES = ['draft', 'in_review', 'approved', 'effective', 'retired', 'deleted'] as const;
 export type MasterState = (typeof MASTER_STATES)[number];
