@@ -156,6 +156,10 @@ export async function dispenses(app: FastifyInstance, doc: MasterDoc, key: StepK
 }
 
 /** The unit a weighing step's gross and tare are recorded in (the block's; kg). */
+/** P-9 (5 Dec 2026): a weighing on MMS's simulated balance is taken in a demo installation and in a simulated plant
+ * (MEDHANTA_SIMULATED=1, whose MMS booths are simulated); a real installation (neither) still refuses it. */
+export const takesSimulated = (app: Pick<FastifyInstance, 'demo' | 'simulated'>) => app.demo || app.simulated;
+
 export const weightUnit = (doc: MasterDoc, key: StepKey) => {
   const st = doc.stages[key.stage]?.steps[key.step];
   return (st && findBlock(st.block)?.fields.find((f) => f.name === 'gross')?.unit) || 'kg';
@@ -176,7 +180,7 @@ export async function takeFromMms(app: FastifyInstance, doc: MasterDoc, key: Ste
   const st = stage.steps[key.step]!;
   const line = weighedLine(doc, st)!;
   const lot = typeof current.values.lot === 'string' ? current.values.lot : null;
-  const t = taken(d.rows, { code: line.code, name: line.name, materialItemId: line.materialItemId }, weightUnit(doc, key), targetOfLot(doc, st) ? lot : null, app.demo);
+  const t = taken(d.rows, { code: line.code, name: line.name, materialItemId: line.materialItemId }, weightUnit(doc, key), targetOfLot(doc, st) ? lot : null, takesSimulated(app));
   if (!t.ok) return t;
   const f = findBlock(st.block)!.fields.find((x) => x.name === 'balance');
   const [equipment, rooms] = await Promise.all([app.master.equipment(), app.master.rooms()]);

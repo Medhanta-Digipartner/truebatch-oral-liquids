@@ -261,7 +261,8 @@ export function taken(rows: readonly Dispense[], line: { code: string; name: str
     if (!g || !t || !x) { problems.push(`${no} is in ${r.unit || 'no unit'}, not a weight in ${unit}'s kind.`); continue; }
     if (!new Dec(r.gross).minus(r.tare).eq(new Dec(r.net))) { problems.push(`${no}: gross ${r.gross} − tare ${r.tare} is not its net ${r.net} ${r.unit}.`); continue; }
     if (!r.balanceCode) { problems.push(`${no} names no balance.`); continue; }
-    // A simulated balance (MMS's demo and training balance) never weighs for a batch record, except in a demo installation.
+    // A simulated balance (MMS's demo and training balance) never weighs for a batch record, except in a demo or a
+    // simulated installation (the server passes demo || simulated: server/dispense.ts takesSimulated).
     if (r.simulated && !demo) { problems.push(`${no} was weighed on a simulated balance (${r.balanceCode}): only a demo or training installation takes it. Weigh it again on a real balance in MMS.`); continue; }
     gross = gross.plus(g); tare = tare.plus(t); net = net.plus(x);
     const m = most.get(r.balanceCode);

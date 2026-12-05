@@ -246,7 +246,7 @@ async function changeControlSource(app: FastifyInstance, number: string, product
   const names = product ? namesProduct(c, product) : 'yes';
   if (names === 'no') throw new ReviewError(409, 'other_product', [`${number} is for ${c.products} in ASSURE, not for ${product!.productCode} ${product!.productName}: pick the change control of this product.`]);
   if (!approvedChange(c)) throw new ReviewError(409, 'change_not_approved', [`${number} is at the step “${c.status.replaceAll('_', ' ')}” in ASSURE${c.qaApprovedAt ? '' : ' and not approved by QA'}: only a QA-approved change control (${CHANGE_STEPS.join(', ')}) can carry a new version.`]);
-  return { from: 'qms', asOf: c.qaApprovedAt, shown: `${c.number}: ${c.title ?? ''} (${c.status}, QA approved ${c.qaApprovedAt})${c.products ? `; products: ${c.products}` : `; ASSURE names no product: QA checked that it covers ${product?.productCode ?? 'this product'}`}` };
+  return { from: 'qms', asOf: c.qaApprovedAt, shown: `${c.number}: ${c.title ?? ''} (${c.status}, QA approved ${c.qaApprovedAt})${c.products && names !== 'none' ? `; products: ${c.products}` : `; ASSURE names no product: QA checked that it covers ${product?.productCode ?? 'this product'}`}` };
 }
 
 class ReviewError extends Error {
