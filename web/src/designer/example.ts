@@ -5,6 +5,7 @@ import { refsIn } from '../../../shared/blocks/format.js';
 import { evaluate, lineQuantity, store, type Stored, type StepEvent, type Value } from '../../../shared/engine/index.js';
 import { callTemplate } from '../../../shared/engine/templates.js';
 import { Dec } from '../../../shared/templates/index.js';
+import { serverNow } from '../clock.js';
 import type { FormulaLine, Limit, MasterDoc, Step } from '../../../shared/master/schema.js';
 
 type Num = { value: string; unit: string };
@@ -87,7 +88,7 @@ function follow(b: Block, step: Step, values: Record<string, Value>, res: (n: st
 }
 
 const event = (stage: number, step: number, round: number, values: Record<string, Value>, results: Record<string, Stored>, id: number): StepEvent =>
-  ({ id, stage, sub: 1, step, round, kind: 'value', payload: { values, results }, person: 1, at: new Date() });
+  ({ id, stage, sub: 1, step, round, kind: 'value', payload: { values, results }, person: 1, at: serverNow() });
 const where = (doc: MasterDoc, sk: string, tk: string) => { const s = doc.stages.findIndex((x) => x.key === sk); return [s, doc.stages[s]?.steps.findIndex((t) => t.key === tk) ?? -1] as const; };
 
 export interface Example { values: Record<string, Value>; results: Record<string, Stored> }

@@ -6,7 +6,7 @@ import { oidcSignOn } from './signon.js';
 import { sqlMaster } from './master.js';
 import { scheduleLate } from './late.js';
 import { links, TRUEBATCH_PRODUCTS } from './links.js';
-import { isDemo } from './demo.js';
+import { isDemo, isSimulated } from './demo.js';
 import type { Product } from './product.js';
 
 /** Starts one product's server (server/index.ts for TrueBatch Oral Liquids, packing/server/index.ts for packing). */
@@ -26,7 +26,7 @@ export async function start(product: Product, webRoot?: string) {
   // Loop round 3: the other TrueBatch products' live material use (counted when a lot is issued).
   const siblings = Object.entries(siblingUrls(process.env, product, Object.keys(TRUEBATCH_PRODUCTS))).map(([p, url]) => ({ product: p, sql: linked(url) }));
   const app = await buildApp({ sql, signOn, proofKey, master: sqlMaster(md), links: links(providers, {}, siblings), logger: true, cookieSecure: config.COOKIE_SECURE,
-    batchPrefix: config.BATCH_PREFIX, product, webRoot, demo: isDemo() });
+    batchPrefix: config.BATCH_PREFIX, product, webRoot, demo: isDemo(), simulated: isSimulated() });
 
   await app.listen({ port: config.PORT, host: config.HOST });
   // A hold time or periodic check that ran over is recorded once (server/late.ts).

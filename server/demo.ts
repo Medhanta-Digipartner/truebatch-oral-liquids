@@ -14,6 +14,9 @@ import { keyId, skipKey, skippable, timers, type Timer } from '../shared/engine/
 // shown in the step history, QA's review and the batch record PDF. Anywhere else the button is absent, the route
 // answers 403 and the terminal command exits non-zero.
 export const isDemo = (env: NodeJS.ProcessEnv = process.env) => env.TRUEBATCH_DEMO === '1';
+// A simulated plant (MEDHANTA_SIMULATED=1, set by the platform for a fictional demo plant only): its data is made up and
+// its server clock may run ahead of the real one. Every screen then says so; nothing else changes.
+export const isSimulated = (env: NodeJS.ProcessEnv = process.env) => env.MEDHANTA_SIMULATED === '1';
 
 const closed = (l: LoadedBatch) => l.batchEvents.some((e) => ['production_approved', 'released', 'rejected'].includes(e.kind));
 
@@ -95,5 +98,6 @@ export async function demoSkipCommand(product: Product, argv: string[], env: Nod
 declare module 'fastify' {
   interface FastifyInstance {
     demo: boolean;
+    simulated: boolean;
   }
 }

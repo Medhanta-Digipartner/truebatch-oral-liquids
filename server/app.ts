@@ -41,6 +41,8 @@ export interface AppOptions {
   product?: Product;
   // A demo installation (TRUEBATCH_DEMO=1, server/demo.ts): the screens say DEMO and waits may be skipped.
   demo?: boolean;
+  // A simulated plant (MEDHANTA_SIMULATED=1, server/demo.ts): the screens say its data is simulated.
+  simulated?: boolean;
 }
 
 /** A browser page address (the single-page app answers it). Dotfiles (/.env, /.git/config) and file-like paths (*.map, *.js) are not pages: they get a plain 404. */
@@ -50,7 +52,7 @@ const isPagePath = (url: string): boolean => {
 };
 
 export async function buildApp({ sql, signOn: core, master, links = noLinks(), proofKey = randomBytes(32), logger = false, webRoot, cookieSecure = true, product = LIQUIDS,
-  batchPrefix = product.batchPrefix, demo = false }: AppOptions): Promise<FastifyInstance> {
+  batchPrefix = product.batchPrefix, demo = false, simulated = false }: AppOptions): Promise<FastifyInstance> {
   const app = Fastify({ logger, trustProxy: true });
   const signOn = productSignOn(core, product);
   app.decorate('product', product);
@@ -60,6 +62,7 @@ export async function buildApp({ sql, signOn: core, master, links = noLinks(), p
   app.decorate('links', links);
   app.decorate('batchPrefix', batchPrefix);
   app.decorate('demo', demo);
+  app.decorate('simulated', simulated);
   // A cut master-data link stops the feature with one message (platform D-02, PL-08); an unknown or inactive item is
   // refused at write time (PL-08).
   app.setErrorHandler((err, _req, reply) => {
@@ -84,7 +87,8 @@ export async function buildApp({ sql, signOn: core, master, links = noLinks(), p
   app.get('/api/health', async (_req, reply) => {
     try {
       const [row] = await sql<{ now: Date }[]>`select now() as now`;
-      return { status: 'ok', db: 'ok', serverTime: row!.now.toISOString(), ...(app.demo ? { demo: true } : {}) };
+      // serverTime: the screens count "now" from it (a simulated plant's clock may differ from the browser's).
+      return { status: 'ok', db: 'ok', serverTime: row!.now.toISOString(), ...(app.demo ? { demo: true } : {}), ...(app.simulated ? { simulated: true } : {}) };
     } catch {
       return reply.code(503).send({ status: 'error', db: 'unreachable' });
     }

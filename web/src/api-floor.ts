@@ -12,6 +12,7 @@ import { stepTitle as sharedStepTitle, TERMINATED_STATE } from '../../shared/eng
 import { plantClock, plantText } from '../../shared/plant-time.js';
 import { statusWords } from '../../shared/engine/release.js';
 import { product } from './product.js';
+import { serverNowMs } from './clock.js';
 
 export type { Block, BlockField, MasterDoc, Step, Action, State, StepKey, Stored, Value, Source, RoomLine };
 /** Owner 30 Nov 2026: the room a line clearance round cleared (once recorded), shown with the step. */
@@ -238,13 +239,13 @@ export function timeLeft(ms: number): string {
   return h < 48 ? `${h} h ${String(m % 60).padStart(2, '0')} min` : `${Math.floor(h / 24)} days ${h % 24} h`;
 }
 
-/** The server's clock, ticking every second (the offset is taken from the last batch read). */
+/** The server's clock, ticking every second (the offset is taken from the last batch read; before it, from health). */
 export function useServerNow(serverNow: string | undefined): number {
-  const [offset, setOffset] = useState(0);
+  const [offset, setOffset] = useState<number>();
   const [tick, setTick] = useState(Date.now());
   useEffect(() => { if (serverNow) setOffset(Date.parse(serverNow) - Date.now()); }, [serverNow]);
   useEffect(() => { const t = setInterval(() => setTick(Date.now()), 1000); return () => clearInterval(t); }, []);
-  return tick + offset;
+  return offset === undefined ? tick - Date.now() + serverNowMs() : tick + offset;
 }
 
 /** A result's headline (shared/engine/plain.ts, as the PDF). */

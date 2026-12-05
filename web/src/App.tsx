@@ -8,16 +8,24 @@ import { Masters } from './designer/Masters.js';
 import { ToReview } from './release/ToReview.js';
 import { ReleaseScreen } from './release/ReleaseScreen.js';
 import { product } from './product.js';
+import { setServerTime } from './clock.js';
 
 type Page = 'home' | 'masters';
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [page, setPage] = useState<Page>('home');
-  // A demo installation says so on every screen, the sign-in screen too (GET /api/health needs no session).
-  const [demo, setDemo] = useState(false);
-  useEffect(() => { void api<{ demo?: boolean }>('GET', '/api/health', undefined, true).then((h) => setDemo(!!h.demo), () => {}); }, []);
-  const banner = demo && <div className="demo-banner" role="note">DEMO · a demonstration installation, not for GMP use · waits can be skipped</div>;
+  // A demo installation, and a simulated plant, say so on every screen, the sign-in screen too (GET /api/health needs no
+  // session). Its serverTime sets the screens' "now" (web/src/clock.ts).
+  const [health, setHealth] = useState<{ demo?: boolean; simulated?: boolean }>({});
+  useEffect(() => {
+    void api<{ demo?: boolean; simulated?: boolean; serverTime?: string }>('GET', '/api/health', undefined, true)
+      .then((h) => { setServerTime(h.serverTime); setHealth(h); }, () => {});
+  }, []);
+  const banner = <>
+    {health.simulated && <div className="sim-banner" role="note">Simulated demo data · fictional plant</div>}
+    {health.demo && <div className="demo-banner" role="note">DEMO · a demonstration installation, not for GMP use · waits can be skipped</div>}
+  </>;
   // Floor screens: #/batch/12, #/batch/12/step/0.1.0.1, #/batch/12/approve (the tablet's back button works); the QC
   // and QA screens: #/release, #/release/12.
   const route = useRoute();
