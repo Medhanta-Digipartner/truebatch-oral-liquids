@@ -58,7 +58,7 @@ async function issue(masterVersionId: number) {
 const batch = async (id: number, who = 'asha') => (await as(who, 'GET', `/api/batches/${id}`)).json() as {
   stages: { key: string; open: boolean; closed: boolean; blocked?: string }[];
   steps: { id: string; state: string; actions: string[]; contentHash: string; results: Record<string, { ok: boolean; check?: { pass: boolean } }>; problems: string[]; blocked?: string }[];
-  timers: { id: string; state: string }[];
+  timers: { id: string; state: string; notes?: number[] }[];
 };
 const stepOf = async (id: number, key: string, who = 'asha') => (await batch(id, who)).steps.find((s) => s.id === key)!;
 const act = (who: string, id: number, key: string, action: string, body: object = {}) => as(who, 'POST', `/api/batches/${id}/steps/${key}/${action}`, body);
@@ -655,8 +655,16 @@ describe('the timer job', () => {
     expect(await recordLate(t.sql)).toBe(0);
     expect(await t.owner`select 1 from step_events where batch_id = ${id} and kind = 'late' and payload->>'timer' = 'hold:0:1' and person_id is null`).toHaveLength(1);
     expect(await code(t.sql`insert into step_events (batch_id, stage, sub, step, round, kind, payload) values (${id}, 1, 1, 0, 1, 'late', '{"timer": "hold:0:1"}')`)).toBe('23505');
+    expect(b.timers.find((x) => x.id === 'hold:0:1')).toMatchObject({ state: 'late' });
+    expect(b.timers.find((x) => x.id === 'hold:0:1')!.notes).toBeUndefined();
     expect((await act('asha', id, '1.1.0.1', 'note', { text: 'Binder solution held 25 h; deviation raised' })).statusCode).toBe(200);
     expect((await stepOf(id, '1.1.0.1')).state).toBe('open');
+    // Jan check J-1: the late timer carries its note (the screen shows the note, not "a deviation note is needed").
+    const [n] = await t.owner<{ id: number }[]>`select id::int from step_events where batch_id = ${id} and kind = 'note'`;
+    expect((await batch(id)).timers.find((x) => x.id === 'hold:0:1')).toMatchObject({ state: 'late', notes: [n!.id] });
+    // Once production has approved the record, the batch screen shows no timer.
+    await t.owner`insert into batch_events (batch_id, kind, person_id) values (${id}, 'production_approved', ${p!.id})`;
+    expect((await batch(id)).timers).toEqual([]);
   });
 
   it('skips a batch that is released or rejected', async () => {

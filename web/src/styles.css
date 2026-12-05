@@ -59,7 +59,9 @@ main.page > h2 { margin: 26px 0 10px; }
 .who { display: flex; gap: 10px; align-items: center; font-size: 0.92rem; color: var(--brand-grey); }
 .tab, .link { background: none; border: 0; color: var(--brand-grey); font: inherit; padding: 8px 12px; cursor: pointer; border-radius: 8px; min-height: 40px; }
 .tab { font-size: 0.95rem; font-weight: 500; transition: background 0.15s, color 0.15s; }
-.tab:hover { background: var(--brand-soft); color: var(--brand-dark); }
+/* Jan check J-9: a hover looks nothing like the open tab (a mouse left over "To review" after a batch link was opened
+   showed two tabs as open), and a touch screen keeps no hover after a tap. */
+@media (hover: hover) { .tab:not(.on):hover { background: var(--bg); color: var(--fg); } }
 .tab.on { background: var(--brand-soft); color: var(--brand); font-weight: 650; box-shadow: inset 0 -2px 0 var(--brand); }
 .link { text-decoration: underline; text-underline-offset: 3px; padding: 8px 4px; }
 .bar .link:hover { color: var(--brand); }

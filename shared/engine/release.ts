@@ -146,10 +146,11 @@ export function bulkRefusal(b: BulkDeviations | null, typed?: string): string[] 
 
 /** Every timer that ran over, with the deviation notes made after it (a hold: in the using stage; a check: on it). */
 export function lateItems(doc: MasterDoc, events: readonly StepEvent[], now: Date): { timer: Timer; notes: StepEvent[] }[] {
-  return timers(doc, events, now).filter((t) => t.state === 'late').map((timer) => ({
-    timer,
-    notes: events.filter((e) => e.kind === 'note' && e.at > timer.at && e.stage === timer.key.stage && (timer.kind === 'hold' || keyId(e) === keyId(timer.key))),
-  }));
+  return timers(doc, events, now).filter((t) => t.state === 'late').map((timer) => ({ timer, notes: timerNotes(events, timer) }));
+}
+/** The deviation notes written for a timer that ran over: after it ran out, in the stage it holds (a hold time) or on its step. */
+export function timerNotes(events: readonly StepEvent[], timer: Timer): StepEvent[] {
+  return events.filter((e) => e.kind === 'note' && e.at > timer.at && e.stage === timer.key.stage && (timer.kind === 'hold' || keyId(e) === keyId(timer.key)));
 }
 
 const FINISHED = ['done', 'checked', 'not_applicable'];

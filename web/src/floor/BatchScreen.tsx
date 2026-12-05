@@ -143,6 +143,13 @@ function Overview({ me, d, blocks, now, reload }: { me: Me; d: BatchDetail; bloc
   );
 }
 
+/** The deviation notes written for a timer that ran over, in words: "deviation DEV-2024-0006 · closed (DIVE)". */
+function noteWords(d: BatchDetail, notes: number[]): string {
+  const devs = d.batch.deviations.filter((v) => notes.includes(v.note));
+  const unique = [...new Map(devs.map((v) => [deviationText(v), v])).keys()];
+  return unique.length ? `deviation ${unique.join(', ')}` : 'deviation note written';
+}
+
 /** Timers, waiting checks, steps whose input changed, open deviation notes: each one opens its step. */
 export function Alerts({ d, blocks, now, only }: { d: BatchDetail; blocks: Block[]; now: number; only?: string }) {
   const doc = d.master.doc;
@@ -157,8 +164,10 @@ export function Alerts({ d, blocks, now, only }: { d: BatchDetail; blocks: Block
     const late = t.state === 'late' || (!least && !t.skipped && left < 0);
     // The periodic timer belongs to the next round; it is shown on the round that started it.
     const prev = t.kind === 'periodic' ? id({ ...t.key, round: t.key.round - 1 }) : id(t.key);
-    items.push({ tone: late ? 'bad' : t.state === 'due soon' || t.state === 'due' ? 'warn' : 'info', tag: t.kind === 'hold' ? (late ? 'Hold time exceeded' : 'Hold time') : t.kind === 'periodic' ? (late ? 'Check overdue' : 'Next check') : 'Minimum time',
-      text: t.label, sub: t.skipped ? `DEMO: wait skipped, ${plainClock(t.skipped.at)}` : late ? `Ran out ${plainClock(t.at)}: a deviation note is needed` : least ? `Can be ${t.kind === 'duration' ? 'ended' : 'finished'} from ${plainClock(t.at)}` : `Due ${plainClock(t.at)}`,
+    // Jan check J-1: a timer that ran over and has its deviation note shows the note, not a call for one.
+    const noted = late && t.notes?.length ? noteWords(d, t.notes) : '';
+    items.push({ tone: noted ? 'info' : late ? 'bad' : t.state === 'due soon' || t.state === 'due' ? 'warn' : 'info', tag: t.kind === 'hold' ? (late ? 'Hold time exceeded' : 'Hold time') : t.kind === 'periodic' ? (late ? 'Check overdue' : 'Next check') : 'Minimum time',
+      text: t.label, sub: t.skipped ? `DEMO: wait skipped, ${plainClock(t.skipped.at)}` : noted ? `Ran out ${plainClock(t.at)}: ${noted}` : late ? `Ran out ${plainClock(t.at)}: a deviation note is needed` : least ? `Can be ${t.kind === 'duration' ? 'ended' : 'finished'} from ${plainClock(t.at)}` : `Due ${plainClock(t.at)}`,
       step: t.kind === 'hold' ? undefined : prev, at: late || t.skipped || (least && left <= 0) ? undefined : left });
   }
   // The step screen explains these itself; a terminated batch has no check or signature still to come.
