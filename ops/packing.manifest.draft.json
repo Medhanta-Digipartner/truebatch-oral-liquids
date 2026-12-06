@@ -16,7 +16,7 @@
     {"code": "truebatch_liquids_packing.exception.decide", "label": "Decide a deviation note without a number: close it here (reason and e-signature) or send it to DIVE"}
   ],
   "signon": { "backchannel_logout": "/backchannel-logout" },
-  "publishes": ["packing_batch_v1", "equipment_use_v1", "material_use_v1", "deviation_note_v1", "lab_request_v1"],
+  "publishes": ["packing_batch_v1", "equipment_use_v1", "material_use_v1", "deviation_note_v1", "lab_request_v1", "pack_v1"],
   "reads": {
     "master_data": ["equipment_v1", "instrument_v1", "room_v1", "material_v1", "product_v1"],
     "truebatch_liquids": ["batch_fact_v1", "deviation_note_v1"],

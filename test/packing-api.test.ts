@@ -111,7 +111,7 @@ describe('TrueBatch Oral Liquids Packing: its own product on the platform', () =
     for (const p of m.permissions) expect(p.code).toMatch(/^truebatch_liquids_packing(\.[a-z0-9_]+)+$/);
     // deviation_note_v1: the bulk batch's deviation notes, for QA's release review (whole-suite run, S24).
     expect(m.reads.truebatch_liquids).toEqual(['batch_fact_v1', 'deviation_note_v1']);
-    expect(m.publishes).toEqual(['packing_batch_v1', 'equipment_use_v1', 'material_use_v1', 'deviation_note_v1', 'lab_request_v1']);
+    expect(m.publishes).toEqual(['packing_batch_v1', 'equipment_use_v1', 'material_use_v1', 'deviation_note_v1', 'lab_request_v1', 'pack_v1']);
   });
 
   it('PL-06 the packing app login keeps the step events and signatures insert-only', async () => {
@@ -439,6 +439,14 @@ describe('a packing batch from a released bulk batch', () => {
       .toEqual([{ released_at: relAt!.at, released_by: 'QA1' }]);
     // Loop round 5: the CoA QC approved it with, for MMS's FG lot (lot_v1.qc_report_ref).
     expect((await t.owner.unsafe(`select coa_number from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TL260001'`))[0]!.coa_number).toBe('QC-26-0101');
+    // Auditor round 3: pack_v1 gives the pack type of the released product, under the pack's and the bulk's product codes
+    // (the codes QLIMS names them by), with the packing batches QA released of the master version.
+    const [packed] = await t.owner.unsafe(`select product_code, bulk_product_code, pack_type from ${t.schema}_report.packing_batch_v1 where coded_batch_number = 'TL260001'`);
+    const packs = await t.owner.unsafe(`select product_code, bulk_product_code, pack_type, master_state, released_batches, last_released_at
+      from ${t.schema}_report.pack_v1 where product_code = $1 and released_batches > 0`, [packed!.product_code]);
+    expect(packs).toHaveLength(1);
+    expect(packs[0]).toMatchObject({ product_code: packed!.product_code, bulk_product_code: packed!.bulk_product_code, pack_type: packed!.pack_type, master_state: 'effective' });
+    expect(packs[0]!.last_released_at.getTime()).toBeGreaterThanOrEqual(relAt!.at.getTime());
     // For the Logbook: the line used, as TrueBatch Oral Liquids publishes its machines. For MMS: the packing materials issued,
     // per lot, in the material's unit, as TrueBatch Oral Liquids publishes what it dispensed.
     const batchNo = (await loadBatch(t.sql, id))!.batch.batchNo;
