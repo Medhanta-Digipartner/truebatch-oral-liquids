@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError, can, type Me } from './api.js';
 import { Login } from './pages/Login.js';
 import { MyWork } from './floor/MyWork.js';
@@ -9,12 +9,19 @@ import { ToReview } from './release/ToReview.js';
 import { ReleaseScreen } from './release/ReleaseScreen.js';
 import { product } from './product.js';
 import { setServerTime } from './clock.js';
+import { onSessionEnd, returnAfterSignIn } from './session.js';
 
 type Page = 'home' | 'masters';
 
 export function App() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
   const [page, setPage] = useState<Page>('home');
+  // P-12: any API call answering 401 shows Sign in at once (no name in the header over empty lists); the line "Your
+  // session has ended" only when a signed-in screen was showing.
+  const [ended, setEnded] = useState(false);
+  const meRef = useRef(me);
+  meRef.current = me;
+  useEffect(() => onSessionEnd(() => { if (meRef.current) setEnded(true); setMe(null); }), []);
   // A demo installation, and a simulated plant, say so on every screen, the sign-in screen too (GET /api/health needs no
   // session). Its serverTime sets the screens' "now" (web/src/clock.ts).
   const [health, setHealth] = useState<{ demo?: boolean; simulated?: boolean }>({});
@@ -34,6 +41,8 @@ export function App() {
   const refresh = useCallback(async () => {
     try {
       setMe(await api<Me>('GET', '/api/me'));
+      setEnded(false);
+      returnAfterSignIn();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) setMe(null);
       else throw e;
@@ -57,7 +66,7 @@ export function App() {
   useEffect(() => { if (route.batch) setPage('home'); }, [route.batch]);
 
   if (me === undefined) return <>{banner}<main className="page">Loading…</main></>;
-  if (me === null) return <>{banner}<Login /></>;
+  if (me === null) return <>{banner}<Login ended={ended} /></>;
 
   // Ends the core session too (shared terminals, one person per browser): the browser goes to core's sign-out page.
   const logout = async () => {
